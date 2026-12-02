@@ -1,24 +1,33 @@
 # Vaultroid development workflow
 
-Vaultroid uses `develop` for integration and `main` for stable releases. Use local task branches for implementation and open routine pull requests into `develop`. The developer handles staging, commits, pushes, and all GitHub issue and pull request operations. Repository engineering rules are in [AGENTS.md](../AGENTS.md).
+Vaultroid uses `develop` as the default integration branch and `main` for stable releases. The developer owns GitHub issue and pull request creation, code review, and final merge decisions. Codex can publish changes to an authorized task branch after the developer approves the reviewed changes. Repository engineering rules are in [AGENTS.md](../AGENTS.md).
 
 ## Current baseline and planned stack
 
 The current repository contains a single Android application module using Kotlin, Jetpack Compose, and Material 3. Multi-module Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Hilt, Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, BiometricPrompt, and GitHub Actions are also planned. The Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
 
-## From requirement to release
+## From requirement to post-merge synchronization
 
-1. **Plan in ChatGPT.** The developer uses ChatGPT to define the problem, acceptance criteria, in-scope changes, architecture boundaries, environment behavior, security implications, and validation. Record open decisions and verify assumptions before implementation depends on them.
-2. **Create the GitHub issue manually.** The developer records the agreed scope, acceptance criteria, and testing expectations in an issue. Give Codex the issue number and agreed task details without including credentials or financial data.
-3. **Authorize a local task branch.** The developer provides the desired branch name and explicitly authorizes creation or switching when needed. Codex checks the current branch and working tree first. Create a local branch from the agreed `develop` ref or use the assigned task branch if it is already checked out. Pause if the branch or unrelated changes conflict with the task.
-4. **Implement the agreed scope.** Codex follows `AGENTS.md`, keeps the change focused, and adds behavior tests where appropriate. Record implementation choices and any assumptions that affect the result.
-5. **Run validation.** Codex runs the relevant build, lint, and test tasks with the committed Gradle Wrapper when permitted. Choose tasks for the changed module and configured variants. Record the commands, actual results, and any skipped checks.
-6. **Review the change.** Codex inspects the diff and reads new unstaged files directly. The developer reviews the implementation against the issue, including test coverage and any architecture or security impact. Codex provides an implementation report and suggests a commit message and, if useful, a pull request description.
-7. **Stage and commit manually.** The developer stages only task files, reviews the staged diff, and creates a Conventional Commit. Task changes remain unstaged at the Codex handoff.
-8. **Push manually.** The developer pushes the task branch to the repository.
-9. **Open the pull request manually.** The developer targets `develop`, references the issue, and records the changes, validation, and known limitations.
-10. **Merge and close the issue manually.** After review and applicable checks pass, the developer merges the pull request into `develop`, confirms the acceptance criteria, and closes the linked issue.
-11. **Promote a stable release.** The developer opens and merges a release pull request from `develop` into `main` after release validation.
+1. **Draft the issue in ChatGPT.** Prepare the title and body with the problem, scope, acceptance criteria, architecture and security considerations, and validation plan.
+2. **Create the GitHub issue manually.** The developer creates the issue and gives Codex its number and the authorized scope.
+3. **Synchronize and branch.** Codex checks the working tree and staging area, stops for unexpected changes, and fetches and prunes `origin`. Verify that `develop` matches `origin/develop`. When authorized, fast-forward local `develop` if needed and create or switch to the assigned task branch from the synchronized base.
+4. **Implement the authorized scope.** Codex follows `AGENTS.md`, preserves unrelated work, and adds meaningful tests for new application behavior.
+5. **Validate and review locally.** Codex reviews the diff and new files, checks for sensitive information, and runs the applicable checks in the pre-commit quality gate.
+6. **Deliver an implementation report.** Codex describes the changes, files, validation results, security and architecture considerations, limitations, and a suggested Conventional Commit. Leave the changes unstaged for developer review.
+7. **Obtain developer approval.** The developer reviews the proposed changes. Explicit approval must identify the task and the reviewed changes and cover staging, committing, and pushing before Codex performs those actions.
+8. **Publish the approved changes.** Codex stages only the reviewed task files, checks the staged diff against the approval, and creates a Conventional Commit. Codex verifies the outgoing commits and destination before pushing the authorized task branch. Material changes require revalidation, renewed review, and approval before publication.
+9. **Draft the pull request in ChatGPT.** Prepare the title and body with the scope, validation, limitations, and `Closes #N` for the issue. Suggest a squash commit message when useful.
+10. **Open the pull request manually.** The developer creates the pull request from the task branch into `develop`.
+11. **Run configured CI.** When workflows are configured, GitHub Actions runs applicable pull request checks. Review actual results for the revision being merged. Report when checks have not run.
+12. **Resolve failed checks.** Codex investigates the failure, makes a scoped correction, and reruns applicable local validation. Repeat review and approval before staging, committing, and pushing the correction. Verify the new CI result.
+13. **Review and squash-merge manually.** The developer reviews the pull request and uses **Squash and merge** once applicable validation and required checks pass.
+14. **Confirm issue closure.** GitHub closes the issue linked by `Closes #N` after merging into the default branch when automatic closing of linked issues is enabled. Check the resulting issue status.
+15. **Confirm remote branch cleanup.** GitHub deletes the merged remote task branch when automatic deletion is enabled and repository rules permit deletion.
+16. **Synchronize locally.** Codex follows the post-merge checks below, including verification that the task changes are present.
+
+For stable releases, the developer reviews and merges a release pull request from `develop` into `main` after release validation.
+
+See GitHub’s documentation for [linking pull requests to issues](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue), [automatic issue closing](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-auto-closing-issues), and [automatic branch deletion](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/managing-the-automatic-deletion-of-branches).
 
 ## Branch naming and issue traceability
 
@@ -34,7 +43,7 @@ Use lowercase prefixes and hyphen-separated names. When the task has an issue, u
 | `test/` | Changes focused on test coverage or fixtures |
 | `hotfix/` | Urgent correction for a stable release. Agree on the base and integration path before branching. |
 
-Carry the issue number through the branch name and pull request, and optionally through a commit footer. Reference the issue as `Refs #123` in the pull request description so the developer can close it manually after checking the outcome.
+Carry the issue number through the branch name and pull request. Use `Refs: #123` as a commit footer for traceability and `Closes #123` in the pull request body to request issue closure on merge into the default branch.
 
 ## Conventional Commits
 
@@ -46,8 +55,25 @@ feat(accounts): add account overview
 Refs: #123
 ```
 
-## Validation and handoff
+## Pre-commit quality gate and approval
 
-For the current `:app` baseline, examples include `./gradlew :app:assembleDebug`, `./gradlew :app:lintDebug`, and `./gradlew :app:testDebugUnitTest`. Use `./gradlew :app:connectedDebugAndroidTest` when instrumentation is relevant and a device or emulator is available. Confirm task names as modules and build variants evolve.
+- Verify the active task branch and compare the proposed changes with the authorized scope. Inspect both staged and unstaged changes and read untracked task files directly. Stop for unexpected changes.
+- Check that the proposed changes contain no credentials, tokens, personal financial information, or other sensitive data. Use synthetic test data and redact diagnostics.
+- Run Git diff validation and relevant build, lint, test, and security checks. Test new application behavior, including failure paths and edge cases. Report the commands and actual results, including why any checks were skipped or blocked. A failed or blocked required check stops publication.
+- For the current `:app` baseline, example commands include `./gradlew :app:assembleDebug`, `./gradlew :app:lintDebug`, and `./gradlew :app:testDebugUnitTest`. Use `./gradlew :app:connectedDebugAndroidTest` when instrumentation is relevant and a device or emulator is available. Confirm task names as modules and variants evolve.
+- For documentation-only changes, inspect the documents and links and run applicable Git checks. If Android builds or tests are skipped, explicitly justify the skip in the report.
+- Obtain explicit approval identifying the task and the reviewed changes before staging, committing, or pushing. Follow any separate publication instruction required by the task. Check that the staged diff matches the approval before committing. Repeat validation and developer review and approval after any material change, including CI corrections.
 
-For documentation-only work, use the checks specified by the task. Inspect untracked documents directly because ordinary `git diff` omits them. Record actual validation and any limitations in the implementation report before handing the unstaged changes back to the developer.
+## CI/CD and merge controls
+
+- Keep automatic merging disabled. The developer makes the final merge decision. Once branch protection and required checks are configured, all required checks must pass before merging.
+- Verify enabled workflows, repository protection, and required checks before describing them as active. A green mergeability indicator without executed CI checks does not establish successful validation. Record the checks that actually ran for the pull request revision. See [GitHub’s required status check guidance](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks).
+- Investigate failed checks using the relevant logs and test output. Fix the cause within the task scope and revalidate. Do not bypass failures, override validation, or weaken or remove tests solely to make CI pass.
+- Keep `develop` as the default integration branch and `main` as the stable release branch. Implementation commits and direct pushes to either branch are prohibited.
+
+## Post-merge synchronization and cleanup
+
+1. Check the working tree, staging area, and local commits. Preserve developer work and stop for unexpected changes.
+2. Fetch and prune `origin`, switch to `develop`, and fast-forward it when authorized. Verify local `develop` matches `origin/develop` and check whether the remote task branch is gone.
+3. Verify the actual task changes on updated `develop` by comparing relevant file contents or the expected diff. A squash merge creates a new commit, so verify the changes before considering local deletion.
+4. If local branch removal is in scope, use ordinary `git branch -d` only. If Git refuses deletion, retain the branch and report the reason. Never force deletion.
