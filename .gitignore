@@ -1,0 +1,51 @@
+*.iml
+.gradle
+/local.properties
+/.idea/caches
+/.idea/libraries
+/.idea/modules.xml
+/.idea/workspace.xml
+/.idea/navEditor.xml
+/.idea/assetWizardSettings.xml
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+
+# Gradle and module build outputs
+**/build/
+**/.gradle/
+.kotlin/
+
+# Local configuration and secrets
+local.properties
+secrets.properties
+keystore.properties
+.env
+.env.*
+!.env.example
+
+# Signing keys and certificates
+*.jks
+*.keystore
+*.p12
+*.pfx
+*.pem
+*.key
+
+# Firebase configuration
+google-services.json
+
+# API testing credentials
+*.local.json
+*.secret.json
+
+# Generated application packages
+*.apk
+*.aab
+
+# Logs and temporary files
+*.log
+*.tmp
