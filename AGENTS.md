@@ -41,29 +41,40 @@ These instructions apply throughout the repository. Vaultroid is an Android digi
 - Add meaningful tests for new behavior across success, failure, and edge cases. Cover ViewModel state transitions, repository behavior, and monetary calculations and validation when they are affected.
 - Run relevant build, lint, and test tasks when the task permits them. Report the actual results. Identify skipped or blocked checks and never report an unexecuted check as passed.
 
+## Mandatory planning gate
+
+- Every implementation task starts with read-only technical planning. Planning must not modify files, create or switch branches, or execute implementation changes.
+- The technical plan must identify the repository baseline and findings, requirements and scope, architecture or process impact, affected files, implementation sequence, security and performance considerations, required and optional validation, device testing strategy, acceptance criteria mapping, proposed logical commit groups, and risks, assumptions, and limitations.
+- Wait for explicit developer approval of the plan and a separate implementation instruction before implementing. Material deviations require renewed approval before proceeding. CI corrections also require a correction plan and developer approval before modifying files.
+
 ## Git and GitHub
 
-- Codex may inspect status, history, and diffs, fetch and prune stale remote-tracking refs, and create or switch task branches when authorized. Check the branch and working tree before editing. Local integration branches may be fast-forwarded when authorized, without creating a merge commit.
-- Codex may implement scoped changes, run relevant builds, lint, tests, and security checks, inspect CI failures, and make scoped corrections. Codex may suggest pull request titles and descriptions, Conventional Commits, and squash commit messages.
-- Obtain explicit developer approval before staging, committing, or pushing. Approval must identify the task and reviewed changes and cover the actions taken. Stage only explicitly reviewed task files, use Conventional Commits, and push only authorized task branches. Material changes after approval, including CI fixes, require revalidation, renewed review, and approval.
-- The developer owns GitHub issue creation, pull request creation, code review, and final merge decisions. Codex must never create, modify, close, or delete GitHub issues, or create, approve, or merge pull requests.
-- Never commit implementation changes or push directly to `main` or `develop`. Never force-push, amend commits, rebase, hard-reset, or perform destructive cleanup.
-- Never override failed validation, stage unrelated files, modify unrelated developer changes, or access or expose authentication secrets.
+- Codex may inspect repository files, status, history, and diffs and prepare technical plans. During authorized implementation, Codex may create or switch explicitly authorized task branches, modify approved files, run applicable builds, lint, tests, and security checks, perform applicable emulator or device validation, and inspect CI results.
+- Codex may recommend logical commit groups, Conventional Commit messages, and exact Git commands for the developer to execute manually. These recommendations do not authorize Codex to execute publication commands.
+- Staging, creating or amending commits, and pushing branches or tags are exclusively developer-managed. Codex must never perform these operations, even after approval. These restrictions also apply to CI corrections.
+- The developer owns GitHub issue creation, pull request creation, code review, and final merge decisions. Codex must never create, modify, close, or delete GitHub issues, or create, approve, or merge pull requests. Keep automatic merging disabled.
+- Check the branch, working tree, staging area, and local commits before editing. Fetch and prune before branching when authorized. Stop for unexpected changes and preserve unrelated developer work. Implementation commits and direct pushes to `main` or `develop` remain prohibited.
+- Codex may perform authorized non-destructive post-merge synchronization, including fetching and pruning stale remote-tracking refs and fast-forwarding local integration branches. Follow the development workflow to preserve ignored files, stop on divergence, and verify integrated content before any authorized ordinary branch deletion. Retain branches when normal deletion is refused.
+- Never force-push, force-delete branches, rebase, hard-reset, or perform destructive cleanup. Never access or expose authentication secrets or modify unrelated developer work.
 
-## Pre-commit quality gate
+## Validation and review gate
 
-- Verify the task branch, expected scope, and absence of unexpected staged or unstaged files. Review the proposed changes for sensitive information.
-- Run applicable Git diff checks, builds, lint, tests, and security checks. Cover new application behavior with meaningful tests. Report skipped or blocked checks accurately. Documentation-only tasks may skip Android builds and tests with an explicit justification.
-- Before staging, confirm developer approval for the reviewed changes and verify that all applicable validation passed. Check that the staged diff matches the approval before committing, and verify the outgoing commits and destination branch before pushing. Stop if a required check is failing or blocked.
+- During planning, classify each check as a required local check, required PR check, optional check, or not applicable. Report results as `PASSED`, `FAILED`, `BLOCKED`, `SKIPPED`, `NOT RUN`, or `NOT APPLICABLE`, with actual execution evidence for every passed check.
+- A failed, blocked, or unexecuted required local check prevents publication. A failed, blocked, pending, or unexecuted required PR check prevents merging. PR-only checks need not complete before the initial push. Do not silently downgrade required validation when infrastructure is unavailable; changes to required validation need explicit review and developer approval.
+- Verify the authorized task branch and file scope, inspect diffs and task files for sensitive information, and run applicable Git diff checks. Stop for unexpected staged or unstaged changes. Document reasons for omitted optional or non-applicable checks.
+- Select proportional build, lint, unit, integration, instrumentation, Compose UI, regression, accessibility, adaptive layout, security, and performance checks using the development workflow. Distinguish desired device coverage from verified infrastructure. Documentation-only tasks do not require irrelevant Android checks; record their non-applicability explicitly.
+- Never override failed validation or weaken or remove tests solely to obtain a successful result. Verify configured CI and branch protections before describing them as active; a green mergeability indicator alone does not prove checks executed. Revalidate material changes and obtain renewed review and approval, including CI corrections.
 
-## Task completion
+## Implementation handoff
 
-Deliver an implementation report before publication. Include:
+Leave all task changes unstaged for ChatGPT and developer review. The developer manually stages, commits, and pushes reviewed changes; implementation approval never grants Codex publication authority.
 
-- The implemented changes and an inventory of created, modified, and deleted files.
-- Architecture and security considerations.
-- Validation commands and actual results, including checks that were skipped or blocked.
-- Known limitations, unresolved issues, and assumptions, clearly distinguished from verified results.
-- A suggested Conventional Commit message.
+Deliver an implementation report containing:
 
-Leave changes unstaged at the review handoff. Proceed with publication only after explicit developer approval and any separate publication instruction required by the task. Follow the [development workflow](docs/development-workflow.md) for CI corrections and post-merge synchronization.
+- Implementation summary, architectural and implementation decisions, and a complete changed-file inventory.
+- A reviewable Git diff or patch and acceptance criteria verification.
+- Executed validation commands and actual results, with applicable multi-device evidence and reasons for skipped, blocked, or non-applicable checks.
+- Security and performance considerations, known limitations, and deviations from the approved plan; distinguish verified findings from assumptions.
+- Proposed logical commit groups with exact file paths and Conventional Commit messages, and the final Git status.
+
+Follow the [development workflow](docs/development-workflow.md) for the complete planning and implementation report formats, developer-managed publication, CI corrections, and safe post-merge synchronization.
