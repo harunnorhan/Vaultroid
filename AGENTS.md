@@ -43,14 +43,22 @@ These instructions apply throughout the repository. Vaultroid is an Android digi
 
 ## Git and GitHub
 
-- Codex may inspect local status, history, and diffs, implement scoped changes, create, edit, or delete authorized files, run relevant validation, and suggest commit messages and pull request descriptions.
-- Create or switch local task branches only when explicitly authorized. Check the branch and working tree before editing. Never modify unrelated developer changes or edit directly on `main` or `develop`.
-- Never stage files, including with `git add`. Never create or amend commits, push branches or tags, merge, rebase, run hard resets, or perform destructive cleanup.
-- Never create, edit, close, or delete GitHub issues or create or merge pull requests. The developer performs all staging, commit, push, issue, pull request, and merge operations manually.
+- Codex may inspect status, history, and diffs, fetch and prune stale remote-tracking refs, and create or switch task branches when authorized. Check the branch and working tree before editing. Local integration branches may be fast-forwarded when authorized, without creating a merge commit.
+- Codex may implement scoped changes, run relevant builds, lint, tests, and security checks, inspect CI failures, and make scoped corrections. Codex may suggest pull request titles and descriptions, Conventional Commits, and squash commit messages.
+- Obtain explicit developer approval before staging, committing, or pushing. Approval must identify the task and reviewed changes and cover the actions taken. Stage only explicitly reviewed task files, use Conventional Commits, and push only authorized task branches. Material changes after approval, including CI fixes, require revalidation, renewed review, and approval.
+- The developer owns GitHub issue creation, pull request creation, code review, and final merge decisions. Codex must never create, modify, close, or delete GitHub issues, or create, approve, or merge pull requests.
+- Never commit implementation changes or push directly to `main` or `develop`. Never force-push, amend commits, rebase, hard-reset, or perform destructive cleanup.
+- Never override failed validation, stage unrelated files, modify unrelated developer changes, or access or expose authentication secrets.
+
+## Pre-commit quality gate
+
+- Verify the task branch, expected scope, and absence of unexpected staged or unstaged files. Review the proposed changes for sensitive information.
+- Run applicable Git diff checks, builds, lint, tests, and security checks. Cover new application behavior with meaningful tests. Report skipped or blocked checks accurately. Documentation-only tasks may skip Android builds and tests with an explicit justification.
+- Before staging, confirm developer approval for the reviewed changes and verify that all applicable validation passed. Check that the staged diff matches the approval before committing, and verify the outgoing commits and destination branch before pushing. Stop if a required check is failing or blocked.
 
 ## Task completion
 
-End every implementation task with a report covering:
+Deliver an implementation report before publication. Include:
 
 - The implemented changes and an inventory of created, modified, and deleted files.
 - Architecture and security considerations.
@@ -58,4 +66,4 @@ End every implementation task with a report covering:
 - Known limitations, unresolved issues, and assumptions, clearly distinguished from verified results.
 - A suggested Conventional Commit message.
 
-Stop after delivering the report and leave all task changes unstaged.
+Leave changes unstaged at the review handoff. Proceed with publication only after explicit developer approval and any separate publication instruction required by the task. Follow the [development workflow](docs/development-workflow.md) for CI corrections and post-merge synchronization.
