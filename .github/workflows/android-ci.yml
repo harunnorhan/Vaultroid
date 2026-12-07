@@ -538,6 +538,49 @@ jobs:
     steps:
       - *checkout
       - *setup_java
+
+      - name: Reclaim space for the Android emulator
+        timeout-minutes: 2
+        run: |
+          if [[ "$RUNNER_ENVIRONMENT" != github-hosted || "$RUNNER_OS" != Linux || "$(uname -m)" != x86_64 ]] ||
+             ! ( . /etc/os-release && [[ "$ID" == ubuntu && "$VERSION_ID" == 24.04 ]] ); then
+            echo 'Cleanup requires a GitHub-hosted Ubuntu 24.04 x86_64 runner.'
+            exit 1
+          fi
+
+          # Aim for 18 GiB before provisioning; the existing preflight and
+          # the launch check enforce separate hard floors.
+          target_kib=$((18 * 1024 * 1024))
+          for directory in "$ANDROID_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$HOME"; do
+            device_id="$(stat -Lc %d -- "$directory")"
+            available="$(df -Pk -- "$directory" | awk 'NR == 2 {print $4}')"
+            [[ "$available" =~ ^[0-9]+$ ]] || exit 1
+            printf 'Before cleanup: %s KiB free at %s\n' "$available" "$directory"
+
+            for tool in /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL; do
+              if (( available >= target_kib )); then break; fi
+              [[ -d "$tool" && ! -L "$tool" && "$(realpath -e -- "$tool")" == "$tool" ]] || continue
+              [[ "$(stat -Lc %d -- "$tool")" == "$device_id" ]] || continue
+              for protected in "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$HOME" "$HOME/.vaultroid-ci-gradle"; do
+                resolved="$(realpath -m -- "$protected")"
+                case "$resolved" in /|"$tool"|"$tool"/*) continue 2 ;; esac
+                case "$tool" in "$resolved"/*) continue 2 ;; esac
+              done
+              mounts="$(findmnt -rn -o TARGET)"
+              if awk -v tool="$tool" '$0 == tool || index($0, tool "/") == 1 { mounted = 1 } END { exit !mounted }' <<< "$mounts"; then
+                continue
+              fi
+              sudo -n rm -rf --one-file-system -- "$tool"
+              remaining="$(df -Pk -- "$directory" | awk 'NR == 2 {print $4}')"
+              [[ "$remaining" =~ ^[0-9]+$ ]] || exit 1
+              printf 'Removed %s: %s KiB free, change %+d KiB\n' "$tool" "$remaining" "$((remaining - available))"
+              available="$remaining"
+            done
+            if (( available < target_kib )); then
+              printf 'Pre-provisioning target not reached at %s: %s KiB free.\n' "$directory" "$available"
+            fi
+          done
+
       - *runner_preflight
       - *provision_sdk
       - *setup_gradle
@@ -571,10 +614,50 @@ jobs:
           export ANDROID_SERIAL=emulator-5554
           export ANDROID_AVD_HOME
           ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/vaultroid-avd.XXXXXXXX")"
+          image_dir="$ANDROID_HOME/system-images/android-37.0/google_apis/x86_64"
+          avd_dir="$ANDROID_AVD_HOME/$avd.avd"
+          avd_log="$RUNNER_TEMP/avdmanager.log"
+          emulator_log="$RUNNER_TEMP/emulator.log"
           emulator_pid=
+          phase='AVD creation'
+
+          report_startup_errors() {
+            local sample found=false
+            sample="$(tail -c 65536 -- "$emulator_log" 2>/dev/null)" || sample=
+            if grep -Eiq 'no space left on device|not enough (free )?disk space|insufficient (free )?disk space|disk quota exceeded' <<< "$sample"; then
+              echo 'Emulator reported insufficient disk space or a disk quota error.'
+              found=true
+            fi
+            if grep -Eiq 'failed to (initialize|open) KVM|/dev/kvm.*permission denied' <<< "$sample"; then
+              echo 'Emulator reported a KVM initialization or permission failure.'
+              found=true
+            fi
+            if grep -Eiq 'failed to (initialize|load) (EGL|Vulkan|OpenGL|SwiftShader)|EGL_NOT_INITIALIZED|VK_ERROR_INITIALIZATION_FAILED' <<< "$sample"; then
+              echo 'Emulator reported an EGL, Vulkan, OpenGL, or SwiftShader initialization failure.'
+              found=true
+            fi
+            if grep -Eiq 'cannot allocate memory|out of memory' <<< "$sample"; then
+              echo 'Emulator reported a memory allocation failure.'
+              found=true
+            fi
+            if grep -Eiq 'address already in use|failed to bind.*(port|socket)' <<< "$sample"; then
+              echo 'Emulator reported a port or socket bind failure.'
+              found=true
+            fi
+            if [[ "$found" == false ]]; then
+              echo 'Unclassified emulator startup failure.'
+            fi
+          }
+
           cleanup() {
             local result=$?
             trap - EXIT INT TERM
+            if (( result != 0 )); then
+              printf 'Instrumentation failed during %s (exit %d).\n' "$phase" "$result"
+              if [[ "$phase" == 'emulator readiness' ]]; then
+                report_startup_errors || true
+              fi
+            fi
             if [[ -n "$emulator_pid" ]] && kill -0 "$emulator_pid" 2>/dev/null; then
               timeout --kill-after=1s 2s "$adb" -s "$ANDROID_SERIAL" emu kill >/dev/null 2>&1 || true
               if [[ "$(ps -o pgid= -p "$emulator_pid" | tr -d ' ')" == "$emulator_pid" ]]; then
@@ -586,43 +669,82 @@ jobs:
                 kill -KILL -- "-$emulator_pid" 2>/dev/null || true
               fi
             fi
-            if (( result != 0 )) && [[ -s "$RUNNER_TEMP/emulator.log" ]]; then
-              # Print only recognized startup errors, without raw arguments or paths.
-              if grep -qiE 'KVM|accel' "$RUNNER_TEMP/emulator.log"; then
-                echo 'Emulator diagnostic: acceleration messages present.'
-              fi
-              if grep -qiE 'no space|disk space' "$RUNNER_TEMP/emulator.log"; then
-                echo 'Emulator diagnostic: disk-space messages present.'
-              fi
-              if grep -qiE 'swiftshader|GPU' "$RUNNER_TEMP/emulator.log"; then
-                echo 'Emulator diagnostic: graphics initialization messages present.'
-              fi
-            fi
             exit "$result"
           }
           trap cleanup EXIT
           trap 'exit 130' INT
           trap 'exit 143' TERM
 
-          df -h "$ANDROID_AVD_HOME" "$ANDROID_HOME" "$GITHUB_WORKSPACE"
-          for path in "$ANDROID_AVD_HOME" "$ANDROID_HOME" "$GITHUB_WORKSPACE"; do
-            available="$(df -Pk "$path" | awk 'NR == 2 {print $4}')"
-            if (( available < 3 * 1024 * 1024 )); then
-              printf 'Insufficient space for emulator and test outputs at %s: %s KiB available\n' "$path" "$available"
-              exit 1
-            fi
-          done
           timeout --kill-after=2s 15s "$adb" start-server
           targets="$(timeout --kill-after=2s 10s "$adb" devices | awk 'NR > 1 && NF {print $1, $2}')"
           test -z "$targets"
-          printf 'no\n' | timeout --kill-after=2s 60s "$avdmanager" create avd \
-            --name "$avd" --device pixel_7 --package 'system-images;android-37.0;google_apis;x86_64'
-          grep -Fx 'target=android-37.0' "$ANDROID_AVD_HOME/$avd.ini"
+          avd_status=0
+          timeout --kill-after=2s 60s "$avdmanager" create avd \
+            --name "$avd" --path "$avd_dir" --device pixel_7 \
+            --package 'system-images;android-37.0;google_apis;x86_64' \
+            <<< 'no' > "$avd_log" 2>&1 || avd_status=$?
+          printf 'avdmanager create avd exit status: %d\n' "$avd_status"
+          if grep -Eiq 'could not load devices from .*devices\.xml' "$avd_log"; then
+            echo 'avdmanager reported missing or unreadable image-specific devices.xml.'
+          fi
+          if (( avd_status != 0 )); then exit "$avd_status"; fi
 
+          avd_info="$ANDROID_AVD_HOME/$avd.ini"
+          if [[ ! -f "$avd_info" || -L "$avd_info" || ! -d "$avd_dir" || -L "$avd_dir" ]] ||
+             [[ "$(sed -n 's/^target=//p' "$avd_info")" != android-37.0 ]] ||
+             [[ "$(sed -n 's/^path=//p' "$avd_info")" != "$avd_dir" ]]; then
+            echo 'Created AVD metadata did not match the expected API 37 target and directory.'
+            exit 1
+          fi
+          config="$avd_dir/config.ini"
+          if [[ ! -f "$config" || -L "$config" ]]; then
+            echo 'Created AVD is missing a regular config.ini.'
+            exit 1
+          fi
+          if [[ "$(sed -n 's/^AvdId=//p' "$config")" != "$avd" ]]; then
+            echo 'Created AVD config does not match the expected name.'
+            exit 1
+          fi
+          configured_image="$(sed -n 's/^image\.sysdir\.1=//p' "$config")"
+          [[ -n "$configured_image" ]] || exit 1
+          if [[ "$configured_image" != /* ]]; then configured_image="$ANDROID_HOME/$configured_image"; fi
+          resolved_image="$(realpath -e -- "$configured_image")"
+          expected_image="$(realpath -e -- "$image_dir")"
+          if [[ "$resolved_image" != "$expected_image" ]]; then
+            echo 'Created AVD references an unexpected SDK system image.'
+            exit 1
+          fi
+          # API 37 phone images require at least 4 GiB of guest RAM.
+          sed -i -e '/^[[:space:]]*hw\.ramSize[[:space:]]*=/d' -e '/^[[:space:]]*hw\.cpu\.ncore[[:space:]]*=/d' "$config"
+          printf '\nhw.ramSize=4096\nhw.cpu.ncore=2\n' >> "$config"
+          ram="$(sed -n 's/^[[:space:]]*hw\.ramSize[[:space:]]*=//p' "$config")"
+          cores="$(sed -n 's/^[[:space:]]*hw\.cpu\.ncore[[:space:]]*=//p' "$config")"
+          if [[ "$ram" != 4096 || "$cores" != 2 ]]; then
+            echo 'Created AVD resource settings are incorrect or duplicated.'
+            exit 1
+          fi
+          echo 'AVD config verified: API 37 Google APIs x86_64, 4096 MiB RAM, 2 vCPUs.'
+
+          phase='pre-launch capacity check'
+          du -sk -- "$image_dir" "$ANDROID_HOME/emulator" "$GRADLE_USER_HOME" "$ANDROID_AVD_HOME"
+          printf 'Host logical CPUs: %s\n' "$(nproc)"
+          awk '/^(MemTotal|MemAvailable|SwapTotal):/ {print}' /proc/meminfo
+          for directory in "$ANDROID_AVD_HOME" "$ANDROID_HOME" "$GITHUB_WORKSPACE" "$GRADLE_USER_HOME"; do
+            available="$(df -Pk -- "$directory" | awk 'NR == 2 {print $4}')"
+            [[ "$available" =~ ^[0-9]+$ ]] || exit 1
+            printf 'Before emulator launch: %s KiB free at %s\n' "$available" "$directory"
+            if (( available < 10 * 1024 * 1024 )); then
+              echo 'Emulator launch requires at least 10 GiB free on each measured filesystem.'
+              exit 1
+            fi
+          done
+
+          phase='emulator readiness'
           setsid "$emulator" -avd "$avd" -port 5554 -accel on -gpu swiftshader \
-            -no-window -no-snapshot -noaudio -no-boot-anim > "$RUNNER_TEMP/emulator.log" 2>&1 &
+            -no-window -no-snapshot -noaudio -no-boot-anim > "$emulator_log" 2>&1 &
           emulator_pid=$!
-          python3 - "$adb" "$emulator_pid" <<'PY'
+          ready_status=0
+          python3 - "$adb" "$emulator_pid" <<'PY' || ready_status=$?
           import os
           import subprocess
           import sys
@@ -630,31 +752,51 @@ jobs:
 
           adb, pid = sys.argv[1], int(sys.argv[2])
           deadline = time.monotonic() + 480
+          milestone = "waiting for ADB"
 
           def query(*args):
               remaining = deadline - time.monotonic()
               if remaining <= 0:
-                  raise TimeoutError("API 37 emulator boot exceeded eight minutes")
+                  raise subprocess.TimeoutExpired(args, 0)
               return subprocess.run(
                   [adb, "-s", os.environ["ANDROID_SERIAL"], *args],
                   capture_output=True, text=True, timeout=min(remaining, 5),
               )
 
           while time.monotonic() < deadline:
-              os.kill(pid, 0)
+              try:
+                  os.kill(pid, 0)
+              except ProcessLookupError:
+                  print(f"Emulator exited before readiness: {milestone}", file=sys.stderr)
+                  sys.exit(70)
               try:
                   boot = query("shell", "getprop", "sys.boot_completed")
+                  if boot.returncode == 0 and milestone == "waiting for ADB":
+                      milestone = "ADB responding, boot property pending"
                   if boot.returncode == 0 and boot.stdout.strip() == "1":
+                      milestone = "boot property set, package manager pending"
                       packages = query("shell", "pm", "path", "android")
                       if packages.returncode == 0 and packages.stdout.startswith("package:"):
+                          print("Emulator boot property and package manager are ready.")
                           break
               except subprocess.TimeoutExpired:
                   pass
               time.sleep(min(2, max(0, deadline - time.monotonic())))
           else:
-              raise TimeoutError("API 37 emulator boot exceeded eight minutes")
+              print(f"Emulator readiness exceeded eight minutes: {milestone}", file=sys.stderr)
+              sys.exit(124)
           PY
+          if (( ready_status != 0 )); then
+            if (( ready_status == 70 )); then
+              emulator_status=0
+              wait "$emulator_pid" || emulator_status=$?
+              printf 'Emulator launcher exit status: %d\n' "$emulator_status"
+              if (( emulator_status != 0 )); then exit "$emulator_status"; fi
+            fi
+            exit "$ready_status"
+          fi
 
+          phase='emulator identity verification'
           targets="$(timeout --kill-after=2s 10s "$adb" devices | awk 'NR > 1 && NF {print $1, $2}')"
           test "$targets" = "$ANDROID_SERIAL device"
           device() { timeout --kill-after=2s 10s "$adb" -s "$ANDROID_SERIAL" "$@" | tr -d '\r'; }
@@ -667,10 +809,11 @@ jobs:
           device shell wm size
           device shell wm density
 
+          phase='instrumentation execution'
           test ! -e app/build/outputs/androidTest-results/connected/debug
           test ! -e app/build/reports/androidTests/connected/debug
           timeout --kill-after=15s 12m \
-            ./gradlew --console=plain --no-build-cache \
+            ./gradlew --console=plain --no-build-cache --max-workers=1 \
             -Dorg.gradle.java.installations.auto-download=false -Pandroid.builder.sdkDownload=false \
             :app:connectedDebugAndroidTest 2>&1 | tee "$RUNNER_TEMP/instrumentation.log"
 
