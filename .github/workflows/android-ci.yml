@@ -121,7 +121,20 @@ jobs:
           require_property platform-tools Pkg.Revision 37.0.3
           if [[ "$WITH_EMULATOR" == true ]]; then
             require_property emulator Pkg.Revision 37.3.10
-            require_property system-images/android-37.0/google_apis/x86_64 Pkg.Revision 8
+            # The r08 ZIP's source.properties still reports Pkg.Revision=7.
+            python3 - "$ANDROID_HOME/system-images/android-37.0/google_apis/x86_64/package.xml" <<'PY_IMAGE'
+          import sys
+          import xml.etree.ElementTree as ET
+
+          expected_path = "system-images;android-37.0;google_apis;x86_64"
+          packages = ET.parse(sys.argv[1]).getroot().findall("localPackage")
+          if len(packages) != 1 or packages[0].get("path") != expected_path:
+              raise SystemExit(f"Expected SDK package {expected_path}")
+          revision = [(part.tag, part.text) for part in packages[0].findall("revision/*")]
+          if revision != [("major", "8")]:
+              raise SystemExit(f"{expected_path}: expected package revision 8, found {revision}")
+          print(f"{expected_path}: package.xml revision 8")
+          PY_IMAGE
             require_property system-images/android-37.0/google_apis/x86_64 SystemImage.Abi x86_64
           fi
 
