@@ -37,6 +37,8 @@ The [Android baseline validation](docs/android-baseline-validation.md) records t
 
 ## Android CI
 
-[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. It validates the Gradle Wrapper, assembles and lints both build types, runs both JVM test suites and debug instrumentation on an API 37 emulator, and uploads APKs and test and lint reports. The `Android Quality Gate` requires both worker jobs to succeed.
+[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs debug lint, unit tests, and assembly. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
+
+Run [Android Release and Instrumentation](.github/workflows/android-verification.yml) manually in GitHub Actions to verify release assembly and R8 output, run release lint and unit tests, and run debug instrumentation on an API 37 emulator.
 
 See the [development workflow](docs/development-workflow.md) and [security policy](SECURITY.md).

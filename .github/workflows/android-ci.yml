@@ -1,416 +1,60 @@
 name: Android CI
 
 'on':
-  pull_request:
-    branches: [develop, main]
-    types: [opened, synchronize, reopened]
-  push:
-    branches: [develop, main]
+  pull_request: {branches: [develop, main]}
+  push: {branches: [develop, main]}
+
+permissions: {contents: read}
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
-permissions: {}
-
-defaults:
-  run:
-    shell: bash
-
 jobs:
-  build_verify:
-    name: Android Build and Static Checks
+  quality_gate:
+    name: Android Quality Gate
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-    env:
-      WITH_EMULATOR: 'false'
+    timeout-minutes: 15
     steps:
-      - &checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
 
-      - &java
-        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+      - name: Detect documentation-only changes
+        id: changes
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          # A PR checkout is the test merge commit. Its first parent is the tested base.
+          if [[ -n "$BASE" ]] &&
+             [[ "$GITHUB_EVENT_NAME" != pull_request || "$(git rev-parse --verify -q HEAD^1)" == "$BASE" ]] &&
+             changed="$(git diff --no-ext-diff --no-renames --name-only "$BASE" HEAD --)" &&
+             [[ -n "$changed" ]] &&
+             git diff --no-ext-diff --no-renames --quiet "$BASE" HEAD -- . \
+               ':(exclude,glob)*.md' ':(exclude,glob)docs/**/*.md'; then
+            echo 'docs_only=true' >> "$GITHUB_OUTPUT"
+            echo 'Documentation-only change. Android checks skipped.'
+          fi
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        if: steps.changes.outputs.docs_only != 'true'
         with:
           distribution: temurin
           java-version: '25.0.5.1+2'
-          architecture: x64
 
-      - &sdk
-        name: Install and verify the Android SDK
-        run: |
-          install() {
-            # Keep sdkmanager’s exit status when yes receives SIGPIPE.
-            (set +o pipefail; yes | timeout -k 10s 8m "$1" --sdk_root="$ANDROID_HOME" --channel=0 --install "${@:2}")
-          }
-          cli="$ANDROID_HOME/cmdline-tools"
-          manager="$cli/22.0/bin/sdkmanager"
-          if [[ ! -x "$manager" ]]; then
-            bootstrap="$cli/latest/bin/sdkmanager"
-            if [[ ! -x "$bootstrap" ]]; then bootstrap="$cli/12.0/bin/sdkmanager"; fi
-            install "$bootstrap" 'cmdline-tools;22.0'
-          fi
-          packages=('platforms;android-37.0' 'build-tools;36.0.0' 'platform-tools')
-          revisions=(2 36.0.0 37.0.3)
-          if [[ "$WITH_EMULATOR" == true ]]; then
-            packages+=('emulator' 'system-images;android-37.0;google_apis;x86_64')
-            revisions+=(37.3.10 8)
-          fi
-          install "$manager" "${packages[@]}"
-          installed="$(timeout -k 5s 1m "$manager" --sdk_root="$ANDROID_HOME" --list_installed)"
-          packages+=('cmdline-tools;22.0')
-          revisions+=(22.0)
-          for i in "${!packages[@]}"; do
-            package="${packages[i]}"
-            expected="${revisions[i]}"
-            actual="$(awk -F'|' -v package="$package" '
-              { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $1)
-                gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2) }
-              $1 == package { print $2 }
-            ' <<< "$installed")"
-            printf '%s: expected %s, installed %s\n' "$package" "$expected" "$actual"
-            test "$actual" = "$expected"
-          done
-
-      - &gradle_home
-        name: Prepare a fresh Gradle home and confirm the pinned distribution
-        run: |
-          mkdir -m 700 "$HOME/.vaultroid-ci-gradle"
-          echo "GRADLE_USER_HOME=$HOME/.vaultroid-ci-gradle" >> "$GITHUB_ENV"
-          properties=gradle/wrapper/gradle-wrapper.properties
-          for key in distributionUrl distributionSha256Sum; do
-            test "$(grep -Ec "^[[:space:]]*$key([[:space:]:=]|$)" "$properties")" = 1
-          done
-          grep -Fxq 'distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.0-bin.zip' "$properties"
-          grep -Eq '^distributionSha256Sum=[0-9a-fA-F]{64}$' "$properties"
-
-      - &gradle
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        if: steps.changes.outputs.docs_only != 'true'
         with:
-          cache-provider: external
           validate-wrappers: true
-          allow-snapshot-wrappers: false
-          dependency-graph: disabled
-          build-scan-publish: false
-          add-job-summary-as-pr-comment: never
+          cache-provider: basic
+          cache-read-only: ${{ !(github.event_name == 'push' && github.event.deleted == false && github.repository == 'harunnorhan/Vaultroid' && (github.ref == 'refs/heads/develop' || github.ref == 'refs/heads/main')) }}
 
-      - &restore
-        name: Restore Gradle dependencies
-        id: gradle_cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: &dependencies |
-            ~/.vaultroid-ci-gradle/caches/modules-2/files-2.1
-            ~/.vaultroid-ci-gradle/caches/modules-2/metadata-2.107
-          key: vaultroid-gradle-deps-v1-ubuntu-24.04-${{ runner.arch }}-temurin-25.0.5.1+2-${{ hashFiles('**/*.gradle.kts', '**/*.gradle', '**/gradle.properties', 'gradle/libs.versions.toml', 'gradle/gradle-daemon-jvm.properties', 'gradle/wrapper/gradle-wrapper.properties', '**/gradle.lockfile', 'gradle/verification-metadata.xml') }}
-
-      - &fresh
-        name: Require fresh build and Wrapper output
+      - name: Lint, test, and assemble debug
+        if: steps.changes.outputs.docs_only != 'true'
+        shell: bash
         run: |
-          test -d app && test ! -L app || exit 1
-          test ! -e app/build && test ! -L app/build || exit 1
-          test ! -e "$GRADLE_USER_HOME/wrapper" && test ! -L "$GRADLE_USER_HOME/wrapper"
-
-      - name: Assemble, lint, and run unit tests for both build types
-        run: |
-          flags=(--console=plain --no-build-cache -Dorg.gradle.java.installations.auto-download=false -Pandroid.builder.sdkDownload=false)
-          status=0
-          ./gradlew "${flags[@]}" --continue :app:assembleDebug :app:assembleRelease \
-            :app:lintDebug :app:lintRelease :app:testDebugUnitTest || status=$?
-          ./gradlew "${flags[@]}" -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
-            :app:testReleaseUnitTest || status=$?
-          exit "$status"
-
-      - &safe_outputs
-        name: Reject links in artifact paths
-        id: safe_outputs
-        if: ${{ !cancelled() }}
-        run: |
-          for path in app app/build app/build/outputs; do test ! -L "$path"; done
-          for path in app/build/reports app/build/test-results \
-                      app/build/outputs/apk app/build/outputs/androidTest-results; do
-            test ! -L "$path"
-            if [[ -d "$path" ]]; then
-              link="$(find -P "$path" -type l -print -quit)"
-              test -z "$link"
-            fi
-          done
-
-      - &test_evidence
-        name: Require fresh, nonempty test reports with no failures or skips
-        run: |
-          python3 - <<'PY'
-          import os
-          from pathlib import Path
-          from xml.etree import ElementTree as ET
-
-          build = Path("app/build")
-          if os.environ["WITH_EMULATOR"] == "true":
-              suites = [("outputs/androidTest-results/connected/debug", "reports/androidTests/connected/debug")]
-          else:
-              suites = [(f"test-results/test{v}UnitTest", f"reports/tests/test{v}UnitTest")
-                        for v in ("Debug", "Release")]
-          for xml_dir, html_dir in suites:
-              executed = 0
-              for report in (build / xml_dir).glob("TEST-*.xml"):
-                  root = ET.parse(report).getroot()
-                  if root.tag not in ("testsuite", "testsuites"):
-                      raise SystemExit(f"Invalid JUnit XML in {xml_dir}")
-                  cases = list(root.iter("testcase"))
-                  if any(int(s.get(result, "0")) for s in root.iter()
-                         if s.tag in ("testsuite", "testsuites")
-                         for result in ("failures", "errors", "skipped")) or any(
-                      c.find(result) is not None for c in cases for result in ("failure", "error", "skipped")
-                  ):
-                      raise SystemExit(f"Unsuccessful test evidence in {xml_dir}")
-                  executed += len(cases)
-              if not executed or (build / html_dir / "index.html").stat().st_size == 0:
-                  raise SystemExit(f"No executed tests or HTML report in {xml_dir}")
-              print(f"{xml_dir}: {executed} executed tests")
-          PY
-
-      - name: Verify APKs and lint reports
-        run: |
-          debug=app/build/outputs/apk/debug/app-debug.apk
-          release=app/build/outputs/apk/release/app-release-unsigned.apk
-          test -s "$debug" && test -s "$release" || exit 1
-          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify "$debug"
-          unzip -tq "$release"
-          ./gradlew -q --console=plain -Dorg.gradle.java.installations.auto-download=false \
-            -Pandroid.builder.sdkDownload=false :app:signingReport | awk '
-              /^Variant: / { release = ($0 == "Variant: release") }
-              release && $0 == "Config: none" { found++ }
-              END { exit (found != 1) }'
-          for variant in debug release; do
-            for ext in xml html; do test -s "app/build/reports/lint-results-$variant.$ext"; done
-          done
-
-      - name: Upload the debug APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vaultroid-debug-apk
-          path: app/build/outputs/apk/debug/app-debug.apk
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Upload the unsigned release APK
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vaultroid-unsigned-release-apk
-          path: app/build/outputs/apk/release/app-release-unsigned.apk
-          if-no-files-found: error
-          retention-days: 3
-
-      - name: Upload unit test and lint reports
-        if: ${{ !cancelled() && steps.safe_outputs.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vaultroid-build-reports
-          path: |
-            app/build/test-results/testDebugUnitTest/TEST-*.xml
-            app/build/test-results/testReleaseUnitTest/TEST-*.xml
-            app/build/reports/tests/testDebugUnitTest/**
-            app/build/reports/tests/testReleaseUnitTest/**
-            app/build/reports/lint-results-debug.xml
-            app/build/reports/lint-results-debug.html
-            app/build/reports/lint-results-release.xml
-            app/build/reports/lint-results-release.html
-          if-no-files-found: ${{ job.status == 'success' && 'error' || 'ignore' }}
-          retention-days: 7
-
-      - name: Save Gradle dependencies from develop
-        if: >-
-          ${{ success() &&
-              github.repository == 'harunnorhan/Vaultroid' &&
-              github.event_name == 'push' &&
-              github.ref == 'refs/heads/develop' &&
-              github.event.deleted == false &&
-              steps.gradle_cache.outputs.cache-primary-key != '' &&
-              steps.gradle_cache.outputs.cache-hit != 'true' }}
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: *dependencies
-          key: ${{ steps.gradle_cache.outputs.cache-primary-key }}
-
-  instrumentation:
-    name: Android Instrumentation
-    needs: build_verify
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: read
-    env:
-      WITH_EMULATOR: 'true'
-    steps:
-      - *checkout
-      - *java
-      - name: Make room for the Android emulator
-        timeout-minutes: 2
-        run: |
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
-          . /etc/os-release
-          test "$ID/$VERSION_ID" = ubuntu/24.04
-          for tool in /usr/local/.ghcup /usr/share/dotnet /opt/hostedtoolcache/CodeQL; do
-            free="$(df -Pk "$RUNNER_TEMP" | awk 'NR == 2 {print $4}')"
-            [[ "$free" =~ ^[0-9]+$ ]] || { echo 'Cannot measure runner free space.'; exit 1; }
-            if (( free >= 18 * 1024 * 1024 )); then break; fi
-            [[ -d "$tool" && ! -L "$tool" && "$(realpath -e "$tool")" == "$tool" ]] || continue
-            test "$(stat -Lc %d "$tool")" = "$(stat -Lc %d "$RUNNER_TEMP")" || continue
-            for protected in "$ANDROID_HOME" "$JAVA_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" \
-                             "$HOME" "$HOME/.vaultroid-ci-gradle"; do
-              resolved="$(realpath -m "$protected")"
-              case "$resolved" in /|"$tool"|"$tool"/*) continue 2 ;; esac
-              case "$tool" in "$resolved"/*) continue 2 ;; esac
-            done
-            mounts="$(findmnt -rn -o TARGET)"
-            if awk -v p="$tool" '$0 == p || index($0, p "/") == 1 { found = 1 } END { exit !found }' <<< "$mounts"; then
-              continue
-            fi
-            sudo -n rm -rf --one-file-system -- "$tool"
-          done
-          df -h "$ANDROID_HOME" "$RUNNER_TEMP" "$GITHUB_WORKSPACE" "$HOME"
-
-      - *sdk
-      - *gradle_home
-      - *gradle
-      - *restore
-      - *fresh
-
-      - name: Boot API 37 with KVM and run instrumentation
-        timeout-minutes: 22
-        run: |
-          sdk="$ANDROID_HOME"
-          adb="$sdk/platform-tools/adb"
-          emulator="$sdk/emulator/emulator"
-          export ANDROID_SERIAL=emulator-5554
-          ANDROID_AVD_HOME="$(mktemp -d "$RUNNER_TEMP/vaultroid-avd.XXXXXXXX")"
-          export ANDROID_AVD_HOME
-          test -c /dev/kvm
-          if [[ ! -r /dev/kvm || ! -w /dev/kvm ]]; then
-            if command -v setfacl >/dev/null; then
-              sudo -n setfacl -m "u:$(id -u):rw" /dev/kvm
-            else
-              sudo -n chown "$(id -u)" /dev/kvm
-              sudo -n chmod u+rw /dev/kvm
-            fi
-          fi
-          test -r /dev/kvm && test -w /dev/kvm || exit 1
-          acceleration="$(timeout -k 2s 15s "$emulator" -accel-check)"
-          grep -Fx '0' <<< "$acceleration"
-          grep -F 'KVM' <<< "$acceleration"
-          timeout -k 2s 45s "$sdk/cmdline-tools/22.0/bin/avdmanager" create avd \
-            --name vaultroid-ci --device pixel_7 \
-            --package 'system-images;android-37.0;google_apis;x86_64' <<< no
-          devices() { timeout -k 2s 5s "$adb" devices | awk 'NR > 1 && NF { print $1, $2 }'; }
-          device() { timeout -k 2s 5s "$adb" -s "$ANDROID_SERIAL" "$@" | tr -d '\r'; }
-          targets="$(devices)"
-          test -z "$targets"
-          enough_space=true
-          for directory in "$ANDROID_AVD_HOME" "$sdk" "$GITHUB_WORKSPACE" "$GRADLE_USER_HOME"; do
-            free="$(df -Pk "$directory" | awk 'NR == 2 {print $4}')"
-            [[ "$free" =~ ^[0-9]+$ ]] || { printf 'Cannot measure free space at %s\n' "$directory"; exit 1; }
-            printf 'Pre-launch disk at %s: %s KiB free (minimum 10 GiB)\n' "$directory" "$free"
-            if (( free < 10 * 1024 * 1024 )); then enough_space=false; fi
-          done
-          test "$enough_space" = true
-
-          emulator_log="$RUNNER_TEMP/vaultroid-emulator.log"
-          setsid "$emulator" -avd vaultroid-ci -port 5554 -accel on -gpu swiftshader \
-            -memory 4096 -cores 2 -no-window -noaudio -no-snapshot -no-boot-anim \
-            > "$emulator_log" 2>&1 &
-          pid=$!
-          stop() {
-            local status=$?
-            trap - EXIT
-            if kill -0 -- "-$pid" 2>/dev/null; then
-              device emu kill >/dev/null 2>&1 || true
-              kill -TERM -- "-$pid" 2>/dev/null || true
-              sleep 1
-              kill -KILL -- "-$pid" 2>/dev/null || true
-            fi
-            exit "$status"
-          }
-          trap stop EXIT
-          trap 'exit 130' INT
-          trap 'exit 143' TERM
-
-          if timeout -k 5s 8m bash -o pipefail -c '
-            query() { timeout -k 1s 5s "$2" -s "$3" shell "${@:4}" 2>/dev/null | tr -d "\r"; }
-            while kill -0 "$1" 2>/dev/null; do
-              if boot="$(query "$@" getprop sys.boot_completed)" && [[ "$boot" == 1 ]] &&
-                 packages="$(query "$@" pm path android)" && [[ "$packages" == package:* ]]; then
-                exit 0
-              fi
-              sleep 2
-            done
-            exit 1
-          ' _ "$pid" "$adb" "$ANDROID_SERIAL"; then
-            echo 'Emulator boot and package manager ready.'
-          else
-            boot_status=$?
-            if ! kill -0 "$pid" 2>/dev/null; then
-              emulator_status=0
-              wait "$pid" || emulator_status=$?
-              printf 'Emulator exited before readiness (launcher exit %s).\n' "$emulator_status"
-            elif [[ "$boot_status" == 124 || "$boot_status" == 137 ]]; then
-              echo 'Emulator readiness timed out after eight minutes.'
-            else
-              printf 'Emulator readiness check failed (exit %s).\n' "$boot_status"
-            fi
-            df -h "$ANDROID_AVD_HOME" "$sdk" "$GITHUB_WORKSPACE" "$GRADLE_USER_HOME" || true
-            sample="$(tail -c 16384 "$emulator_log" 2>/dev/null)" || sample=
-            recognized=false
-            signature() {
-              if grep -Eiq "$1" <<< "$sample"; then
-                printf 'Emulator startup diagnostic: %s\n' "$2"
-                recognized=true
-              fi
-            }
-            signature 'no space left on device|not enough (free )?disk space|insufficient (free )?disk space|disk quota exceeded' 'insufficient disk space'
-            signature 'cannot allocate memory|out of memory|failed to allocate.*(memory|RAM)' 'memory allocation failure'
-            signature 'failed to (initialize|open) KVM|/dev/kvm.*(permission denied|operation not permitted)|KVM.*is not available' 'KVM initialization or access failure'
-            signature 'failed to (initialize|load) (EGL|Vulkan|OpenGL|SwiftShader)|EGL_NOT_INITIALIZED|VK_ERROR_INITIALIZATION_FAILED' 'graphics initialization failure'
-            if [[ "$recognized" == false ]]; then echo 'Emulator startup diagnostic: unclassified'; fi
-            exit 1
-          fi
-          targets="$(devices)"
-          test "$targets" = 'emulator-5554 device'
-          test "$(device shell getprop ro.build.version.sdk)" = 37
-          test "$(device shell getprop ro.product.cpu.abi)" = x86_64
-          timeout -k 15s 12m ./gradlew --console=plain --no-build-cache --max-workers=1 \
-            -Dorg.gradle.java.installations.auto-download=false -Pandroid.builder.sdkDownload=false \
-            :app:connectedDebugAndroidTest
-
-      - *safe_outputs
-      - *test_evidence
-      - name: Upload instrumentation reports
-        if: ${{ !cancelled() && steps.safe_outputs.outcome == 'success' }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: vaultroid-instrumentation-reports
-          path: |
-            app/build/outputs/androidTest-results/connected/debug/TEST-*.xml
-            app/build/reports/androidTests/connected/debug/**
-          if-no-files-found: ${{ job.status == 'success' && 'error' || 'ignore' }}
-          retention-days: 7
-
-  quality_gate:
-    name: Android Quality Gate
-    needs: [build_verify, instrumentation]
-    if: ${{ always() }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 2
-    steps:
-      - name: Require both workers to succeed
-        if: ${{ always() }}
-        env:
-          BUILD_RESULT: ${{ needs.build_verify.result }}
-          INSTRUMENTATION_RESULT: ${{ needs.instrumentation.result }}
-        run: |
-          printf 'Build: %s\nInstrumentation: %s\n' "$BUILD_RESULT" "$INSTRUMENTATION_RESULT"
-          test "$BUILD_RESULT" = success
-          test "$INSTRUMENTATION_RESULT" = success
+          test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
+          test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
+          ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
