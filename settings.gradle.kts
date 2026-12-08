@@ -1,4 +1,6 @@
 pluginManagement {
+    includeBuild("build-logic")
+
     repositories {
         google {
             content {
@@ -23,4 +25,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Vaultroid"
-include(":app")
+include(":app", ":core:designsystem")

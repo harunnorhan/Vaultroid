@@ -1,6 +1,6 @@
 # Vaultroid engineering instructions
 
-These instructions apply throughout the repository. Vaultroid is an Android digital banking portfolio application for simulated and sandbox operations. It does not process real money. The project currently has one application module with Kotlin, Jetpack Compose, and Material 3. Treat the remaining target architecture and technologies as planned until the repository contains them. See the [development workflow](docs/development-workflow.md) for task ownership and handoff.
+These instructions apply throughout the repository. Vaultroid is an Android digital banking portfolio application for simulated and sandbox operations. It does not process real money. The `:app` Android application owns the Compose starter screen and Hilt setup. It depends on the `:core:designsystem` Android library for the starter screen's Material 3 theme. Treat the remaining target architecture and technologies as planned until the repository contains them. See the [development workflow](docs/development-workflow.md) for task ownership and handoff.
 
 ## Architecture
 
