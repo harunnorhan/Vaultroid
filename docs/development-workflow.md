@@ -4,7 +4,7 @@ Vaultroid uses `develop` as the default integration branch and `main` for stable
 
 ## Current baseline and planned stack
 
-The repository contains the `:app` Android application and the `:core:designsystem` Android library. The library owns the starter screen's Compose Material 3 theme. The app owns the starter screen and initializes Hilt 2.61, with KSP 2.3.15 for code generation.
+The repository contains the `:app` Android application and the `:core:designsystem` Android library. The app owns the starter screen and initializes Hilt 2.61, with KSP 2.3.15 for code generation. The library provides the dark Compose Material 3 theme, design tokens, bundled Inter typography, graphics, reusable components, and debug previews. The app instrumentation suite covers startup and component behavior. See the [design system guide](design-system.md).
 
 The `:core:model`, domain, and data modules are deferred until features need those boundaries. Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt are also planned. The banking features and the Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
 
