@@ -4,7 +4,9 @@ Vaultroid uses `develop` as the default integration branch and `main` for stable
 
 ## Current baseline and planned stack
 
-The current repository contains a single Android application module using Kotlin, Jetpack Compose, and Material 3. Multi-module Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Hilt, Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, BiometricPrompt, and GitHub Actions are also planned. The Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
+The current repository contains a single Android application module using Kotlin, Jetpack Compose, and Material 3. Multi-module Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Hilt, Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt are also planned. The Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
+
+The [Android CI workflow](../.github/workflows/android-ci.yml) passed its initial validation on PR #16 and `develop`. It verifies the Gradle Wrapper, runs debug and release builds, JVM tests, and lint, and runs debug instrumentation on an API 37 emulator. It publishes the APKs and reports. The `Android Quality Gate` requires both worker jobs to succeed.
 
 ## From requirement to post-merge synchronization
 
@@ -109,7 +111,7 @@ Use the committed Wrapper and confirm task names for the affected modules and va
 
 ### Desired multi-device coverage
 
-Select the applicable devices and API levels in the plan. The matrix describes desired coverage. At this baseline there is no tracked CI workflow or build-managed device configuration, and device, emulator, and system image availability must be verified before execution.
+Select the applicable devices and API levels in the plan. The matrix describes desired coverage. Android CI runs debug instrumentation on one API 37 phone emulator. Verify device, emulator, and system image availability before execution.
 
 | Configuration | Target API and coverage |
 | --- | --- |
