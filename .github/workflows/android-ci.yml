@@ -57,4 +57,4 @@ jobs:
         run: |
           test -f "$ANDROID_HOME/platforms/android-37.0/android.jar"
           test -x "$ANDROID_HOME/build-tools/36.0.0/aapt2"
-          ./gradlew :app:lintDebug :app:testDebugUnitTest :app:assembleDebug
+          ./gradlew :qualityCheck
