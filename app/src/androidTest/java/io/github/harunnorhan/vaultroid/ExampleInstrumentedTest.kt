@@ -2,6 +2,7 @@ package io.github.harunnorhan.vaultroid
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -30,8 +31,9 @@ class ExampleInstrumentedTest {
     }
 
     @Test
-    fun startupUsesHiltApplicationAndDisplaysGreeting() {
+    fun startupUsesHiltApplicationAndDisplaysBrandAndGreeting() {
         assertTrue(composeRule.activity.application is VaultroidApplication)
+        composeRule.onNodeWithContentDescription("Vaultroid").assertIsDisplayed()
         composeRule.onNodeWithText("Hello Android!").assertIsDisplayed()
     }
 }
