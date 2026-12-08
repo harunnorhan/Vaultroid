@@ -4,7 +4,7 @@ Vaultroid is a fictional digital banking app built as an Android fintech portfol
 
 ## Current implementation
 
-The `:app` Android application owns the Compose starter screen, Hilt setup, and app smoke tests. It depends on the `:core:designsystem` Android library for the starter screen's Material 3 theme.
+The `:app` Android application owns the Compose starter screen, Hilt setup, and app instrumentation tests. The starter screen uses the dark Material 3 theme and wordmark from `:core:designsystem`. The library also provides design tokens, locally bundled Inter typography, graphics, and reusable Compose components. See the [design system guide](docs/design-system.md).
 
 - Kotlin with AGP built-in Kotlin, Jetpack Compose, and Material 3
 - Hilt 2.61 with KSP 2.3.15 in `:app`
@@ -29,7 +29,7 @@ Install Android SDK Platform 37.0 and Build Tools 36.0.0 through Android Studio.
   :core:designsystem:assembleRelease :core:designsystem:lintRelease :core:designsystem:testReleaseUnitTest
 ```
 
-With a booted API 37 test emulator as the only connected device, run the app's debug instrumentation suite. The smoke tests check the package name and verify that the starter activity launches and displays its greeting.
+With a booted API 37 test emulator as the only connected device, run the app's debug instrumentation suite. It covers app identity and startup, plus component behavior such as loading and disabled buttons, input at large text sizes, navigation selection, sheet dismissal, and reduced motion.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
