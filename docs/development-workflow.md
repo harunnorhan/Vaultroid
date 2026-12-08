@@ -4,11 +4,13 @@ Vaultroid uses `develop` as the default integration branch and `main` for stable
 
 ## Current baseline and planned stack
 
-The current repository contains a single Android application module using Kotlin, Jetpack Compose, and Material 3. Multi-module Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Hilt, Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt are also planned. The Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
+The repository contains the `:app` Android application and the `:core:designsystem` Android library. The library owns the starter screen's Compose Material 3 theme. The app owns the starter screen and initializes Hilt 2.61, with KSP 2.3.15 for code generation.
 
-The original Android CI foundation passed validation on PR #16 and `develop`. The current [Android CI workflow](../.github/workflows/android-ci.yml) uses one `Android Quality Gate` job for Gradle Wrapper validation, debug lint, unit tests, and assembly. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle. If Git cannot confirm the changed paths, the job runs the Android checks.
+The `:core:model`, domain, and data modules are deferred until features need those boundaries. Clean Architecture, MVVM with unidirectional data flow, and the feature-level use of coroutines and Flow are planned. Retrofit, OkHttp, Kotlinx Serialization, Room, DataStore, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt are also planned. The banking features and the Demo and Sandbox variants are planned. Verify the repository state before relying on any of these integrations.
 
-Run the [Android Release and Instrumentation workflow](../.github/workflows/android-verification.yml) manually when the approved validation plan calls for release or device checks. It verifies the unsigned release APK and R8 output, runs release lint and unit tests, and runs debug instrumentation on an API 37 emulator.
+The original Android CI foundation passed validation on PR #16 and `develop`. The current [Android CI workflow](../.github/workflows/android-ci.yml) uses one `Android Quality Gate` job for Gradle Wrapper validation and `./gradlew :qualityCheck`. That task runs `assembleDebug`, `lintDebug`, and `testDebugUnitTest` for `:app` and `:core:designsystem`. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle. If Git cannot confirm the changed paths, the job runs the Android checks.
+
+Run the [Android Release and Instrumentation workflow](../.github/workflows/android-verification.yml) manually when the approved validation plan calls for release or device checks. It runs `assembleRelease`, `lintRelease`, and `testReleaseUnitTest` for both modules and verifies the app's unsigned release APK and R8 mapping. Its separate instrumentation job runs `./gradlew :app:connectedDebugAndroidTest` on an API 37 emulator and checks the test reports for results and skipped tests. See the [local build and test commands](../README.md#build-and-test).
 
 ## From requirement to post-merge synchronization
 
@@ -103,7 +105,7 @@ A failed, blocked, or unexecuted required local check prevents publication. Requ
 | Area | Planned validation |
 | --- | --- |
 | Documentation | Review scope, full diff, local links, role consistency, and whitespace. Android build, lint, and tests are not applicable if the change is documentation only. |
-| Debug and release builds, lint | Assemble and lint affected variants. Include release checks when changing packaging, optimization, manifests, dependencies, build configuration, or release behavior. For the current module, examples include `./gradlew :app:assembleDebug :app:lintDebug` and `./gradlew :app:assembleRelease :app:lintRelease`. |
+| Debug and release builds, lint | Assemble and lint affected variants. Run `./gradlew :qualityCheck` for the daily debug checks across both modules. Include release checks when changing packaging, optimization, manifests, dependencies, build configuration, or release behavior. |
 | Unit, integration, and regression tests | Cover affected logic and failure paths, including money precision, retries, and idempotency where relevant. Exercise repository, persistence, and API boundaries with synthetic data. Reproduce and test the original path for regressions. Example unit task: `./gradlew :app:testDebugUnitTest`. |
 | Instrumentation and Compose UI | Exercise affected platform interactions, navigation, input, and state restoration on verified devices or emulators. Example: `./gradlew :app:connectedDebugAndroidTest`. |
 | Accessibility and adaptive layouts | Check semantics, focus, contrast, touch targets, large text, and relevant assistive technology. Verify resize, rotation, and fold transitions and state retention on the applicable configurations. |
