@@ -1,6 +1,6 @@
 # Vaultroid design system
 
-`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:app` owns the native starting theme, signed-out screen, typed navigation hosts, adaptive app shell, and Hilt setup.
+`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:feature:onboarding` owns the introduction UI. `:app` owns the native starting theme, signed-out screen, typed navigation hosts, adaptive app shell, and Hilt setup.
 
 ## Theme and components
 
@@ -13,9 +13,15 @@
 
 ## Startup
 
-The launcher activity uses `Theme.Vaultroid.Starting` with a solid `#090909` background and a static vault symbol. `MainActivity` calls `installSplashScreen()` before `super.onCreate()`. Android dismisses the starting window when the activity draws its first frame under `Theme.Vaultroid`.
+The launcher activity uses `Theme.Vaultroid.Starting` with a solid `#090909` background and a static vault symbol. `MainActivity` calls `installSplashScreen()` before `super.onCreate()`. The app resolves the onboarding preference and lays out the selected destination before Android draws its first frame under `Theme.Vaultroid`. If the read fails or times out, the first frame offers a retry.
 
 The `SignedOut` destination displays the vault logo, `VaultroidWordmark`, the italic “Beyond Banking.” tagline, and the kit's lower wave. The decorative wave decodes independently of the first frame and keeps its aspect ratio. Text stays within safe insets and scales with the system font size.
+
+## Onboarding
+
+The pager uses the existing wordmark, acid-yellow controls, Inter typography, and illustrations `ill_onboarding_banking.webp`, `ill_onboarding_security.webp`, and `ill_investment.webp` in page order. The third illustration's rising bars match the spending theme. The visible indicator follows the pager on all three pages. The Next chevron has an accessible label, and the pill-shaped Get Started action uses the shared button.
+
+Keep the artwork's aspect ratio and allow vertical scrolling on short windows when content grows. Keep a single page-position announcement, at least 48 dp targets, and scalable text. The pager snaps to the next page for button and Back actions when Android animation scale is zero.
 
 ## App navigation
 
@@ -67,6 +73,7 @@ Each value hashes the UTF-8 manifest of the matching files, sorted lexicographic
 ## Local verification
 
 - Open `VaultroidPreviews.kt` with the debug build variant selected in Android Studio. `VaultroidComponentsPreview` provides compact at 393 dp, compact at 320 dp with 2× font scale, and expanded at 960 dp. Use interactive mode for `VaultroidSheetPreview` to open and dismiss the sheet.
-- Run `./gradlew :core:designsystem:testDebugUnitTest` to check width breakpoints and the contrast of theme colors. Run `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across both modules.
-- Run `./gradlew :app:connectedDebugAndroidTest` with the intended test device connected. The suite exercises signed-out startup, typed destination navigation and restoration, state reset when access changes, adaptive navigation, interaction and semantics, compact layout with 2× font scale, and motion behavior.
+- Open `OnboardingPreviews.kt` with the debug build variant selected to inspect each page and the short 200% text layout.
+- Run `./gradlew :core:designsystem:testDebugUnitTest` to check width breakpoints and the contrast of theme colors. Run `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across the Android modules.
+- Run `./gradlew :app:connectedDebugAndroidTest` with the intended test device connected. The suite exercises onboarding paging and persistence, signed-out startup, typed navigation and restoration, access isolation, adaptive navigation, semantics, compact layout at 2× font scale, and motion.
 - On applicable devices, check focus order, screen-reader labels, system animation settings, and layout around width boundaries, in landscape, and in resized or folded windows. Use the [device matrix and reporting guidance](development-workflow.md#desired-multi-device-coverage).
