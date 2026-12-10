@@ -198,9 +198,12 @@ class DesignSystemComponentsTest {
             }
         }
 
-        compose.onNodeWithText("Settings")
-            .assertIsNotDisplayed()
+        val settings = compose.onNodeWithText("Settings")
+        settings.assertIsNotDisplayed()
+        // Bring the bar into the vertical viewport before scrolling within the bar.
+        compose.onNode(SemanticsMatcher.keyIsDefined(SemanticsProperties.SelectableGroup))
             .performScrollTo()
+        settings.performScrollTo()
             .assertIsDisplayed()
             .performClick()
             .assertIsSelected()

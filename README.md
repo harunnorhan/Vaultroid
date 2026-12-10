@@ -4,7 +4,9 @@ Vaultroid is a fictional digital banking app built as an Android fintech portfol
 
 ## Current implementation
 
-The `:app` Android application owns the Compose starter screen, Hilt setup, and app instrumentation tests. The starter screen uses the dark Material 3 theme and wordmark from `:core:designsystem`. The library also provides design tokens, locally bundled Inter typography, graphics, and reusable Compose components. See the [design system guide](docs/design-system.md).
+The installed app opens on a Vaultroid-branded signed-out placeholder. The `:app` module owns that screen, the typed navigation hosts, Hilt setup, and app instrumentation tests. The `:core:designsystem` library provides the dark Material 3 theme, locally bundled Inter typography, design tokens, graphics, and reusable Compose components. See the [design system guide](docs/design-system.md).
+
+Instrumentation supplies granted access to exercise the separate app shell. Its destinations are Home, Cards, Analytics, More, and Profile in that order. The shell uses bottom navigation below 600 dp and a navigation rail at 600 dp and wider. An access change starts a fresh navigation stack. The app keeps access in memory.
 
 - Kotlin with AGP built-in Kotlin, Jetpack Compose, and Material 3
 - Hilt 2.61 with KSP 2.3.15 in `:app`
@@ -29,7 +31,7 @@ Install Android SDK Platform 37.0 and Build Tools 36.0.0 through Android Studio.
   :core:designsystem:assembleRelease :core:designsystem:lintRelease :core:designsystem:testReleaseUnitTest
 ```
 
-With a booted API 37 test emulator as the only connected device, run the app's debug instrumentation suite. It covers app identity and startup, plus component behavior such as loading and disabled buttons, input at large text sizes, navigation selection, sheet dismissal, and reduced motion.
+With a booted API 37 test emulator as the only connected device, run the app's debug instrumentation suite. It covers app identity and signed-out startup, typed destination navigation and restoration, navigation state reset when access changes, and bottom navigation and rail across the 600 dp breakpoint. It also covers component behavior such as loading and disabled buttons, input at large text sizes, sheet dismissal, and reduced motion.
 
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
