@@ -4,11 +4,12 @@ Vaultroid is a fictional digital banking app built as an Android fintech portfol
 
 ## Current implementation
 
-The installed app opens on a Vaultroid-branded signed-out placeholder. The `:app` module owns that screen, the typed navigation hosts, Hilt setup, and app instrumentation tests. The `:core:designsystem` library provides the dark Material 3 theme, locally bundled Inter typography, design tokens, graphics, and reusable Compose components. See the [design system guide](docs/design-system.md).
+Android displays a dark launch window with the Vaultroid symbol and dismisses it at first draw. The app opens signed out with the approved vault logo, wordmark, and lower-wave artwork. The `:app` module owns startup, the typed navigation hosts, Hilt setup, and app instrumentation tests. The `:core:designsystem` library provides the dark Material 3 theme, locally bundled Inter typography, design tokens, graphics, and reusable Compose components. See the [design system guide](docs/design-system.md).
 
 Instrumentation supplies granted access to exercise the separate app shell. Its destinations are Home, Cards, Analytics, More, and Profile in that order. The shell uses bottom navigation below 600 dp and a navigation rail at 600 dp and wider. An access change starts a fresh navigation stack. The app keeps access in memory.
 
 - Kotlin with AGP built-in Kotlin, Jetpack Compose, and Material 3
+- AndroidX Core SplashScreen 1.2.0
 - Hilt 2.61 with KSP 2.3.15 in `:app`
 - Gradle Wrapper 9.6.0 and Android Gradle Plugin 9.5.3
 - Minimum Android API 26, with compile and target SDK 37

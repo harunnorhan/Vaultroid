@@ -1,6 +1,6 @@
 # Vaultroid design system
 
-`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:app` applies the theme and Vaultroid wordmark to the signed-out placeholder. The app owns the screen, typed navigation hosts, adaptive app shell, and Hilt setup.
+`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:app` owns the native starting theme, signed-out screen, typed navigation hosts, adaptive app shell, and Hilt setup.
 
 ## Theme and components
 
@@ -11,9 +11,15 @@
 - Give interactive controls descriptive labels and touch targets of at least 48 dp. Supply text for errors and results. Use a null content description for decorative graphics or when nearby text already conveys their meaning. Use `VaultroidIcons` for icon resource IDs and pair status icons with text.
 - Loading buttons prevent repeat clicks while busy. A localized `loadingLabel` can describe the loading state. Pass `reduceMotion` when the host requests reduced motion. The button progress indicator, skeleton, and result mark also use a static presentation when Android's animation duration scale is zero.
 
+## Startup
+
+The launcher activity uses `Theme.Vaultroid.Starting` with a solid `#090909` background and a static vault symbol. `MainActivity` calls `installSplashScreen()` before `super.onCreate()`. Android dismisses the starting window when the activity draws its first frame under `Theme.Vaultroid`.
+
+The `SignedOut` destination displays the vault logo, `VaultroidWordmark`, the italic “Beyond Banking.” tagline, and the kit's lower wave. The decorative wave decodes independently of the first frame and keeps its aspect ratio. Text stays within safe insets and scales with the system font size.
+
 ## App navigation
 
-The app shell presents Home, Cards, Analytics, More, and Profile in that order. It switches from a bottom navigation bar below 600 dp to a navigation rail at 600 dp and wider. The app owns the destinations, localized labels, selection, and back-stack state. Instrumentation supplies granted access to exercise this shell. The installed app opens on the signed-out placeholder.
+The app shell presents Home, Cards, Analytics, More, and Profile in that order. It switches from a bottom navigation bar below 600 dp to a navigation rail at 600 dp and wider. The app owns the destinations, localized labels, selection, and back-stack state. Instrumentation supplies granted access to exercise this shell. The installed app opens signed out.
 
 The bottom bar uses equal-width tabs when their labels fit at the current font scale. Otherwise it sizes tabs around their labels and scrolls horizontally if they still need more room. Each label stays on one line, and the selected tab stays visible when the layout changes.
 
@@ -32,7 +38,7 @@ The supplied Vaultroid Design Kit's `LICENSES.md` records that the new artwork a
 | Launcher icons | 17 resources in `:app` | `packages/02_Android_App_Icon_Kit/README.md` documents the adaptive and monochrome layers and the five density fallbacks for each launcher variant. |
 | Compose foundation | Theme, tokens, typography, width classes, icon IDs, components, and motion | `packages/07_Motion_Kit/README.md`, `packages/08_Design_Tokens/README.md`, and `packages/09_Compose_Design_System/README.md` describe the eight starter Kotlin sources adapted to Vaultroid's module. The repository adds the wordmark component. |
 
-The Vaultroid developer confirmed that the project owns the vault-symbol and launcher artwork and may redistribute it publicly in source and APKs. The logo and launcher resources were copied byte for byte from the design kit's consolidated `android/` export. The manifest selects the primary and round launcher icons, with adaptive layers on API 26 and later and a monochrome layer on API 33 and later. The standalone splash drawable stays in the kit. Android's standard splash screen uses the app icon on API 31 and later. The standalone wordmark contains lettering only.
+The Vaultroid developer confirmed that the project owns the vault-symbol and launcher artwork and may redistribute it publicly in source and APKs. The logo and launcher resources were copied byte for byte from the design kit's consolidated `android/` export. The manifest selects the primary and round launcher icons, with adaptive layers on API 26 and later and a monochrome layer on API 33 and later. The app uses its existing `ic_vaultroid_launcher_foreground.xml` for the native splash icon. It matches the kit's standalone `ic_vaultroid_splash.xml` byte for byte. The signed-out content uses `bg_splash_wave.webp` for its lower wave. The standalone wordmark contains lettering only.
 
 The kit's `card_contactless.webp` was excluded because its four arcs resemble the licensed EMVCo Contactless Indicator. The separately authored three-arc `ic_contactless` remains available as a generic UI icon. [EMVCo Trademark Centre](https://www.emvco.com/trademark-centre/)
 

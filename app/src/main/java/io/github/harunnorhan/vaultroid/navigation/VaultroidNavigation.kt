@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
@@ -31,7 +30,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -43,12 +41,12 @@ import io.github.harunnorhan.vaultroid.R
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavItem
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationBar
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationRail
-import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidWordmark
 import io.github.harunnorhan.vaultroid.core.designsystem.icon.VaultroidIcons
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.vaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.motion.VaultroidMotion
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
+import io.github.harunnorhan.vaultroid.startup.SignedOutContent
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -100,7 +98,7 @@ internal fun SignedOutShell(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(),
         ) {
             composable<SignedOut> {
-                ShellPlaceholder(R.string.signed_out_message, showWordmark = true)
+                SignedOutContent()
             }
         }
     }
@@ -159,23 +157,18 @@ internal fun ProtectedShell(navController: NavHostController, modifier: Modifier
 }
 
 @Composable
-private fun ShellPlaceholder(@StringRes title: Int, showWordmark: Boolean = false) {
+private fun ShellPlaceholder(@StringRes title: Int) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(VaultroidSpacing.D24),
         verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D16, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        if (showWordmark) {
-            VaultroidWordmark(stringResource(R.string.app_name), Modifier.width(180.dp))
-        }
         Text(
             text = stringResource(title),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
-        if (!showWordmark) {
-            Text(stringResource(R.string.destination_placeholder), textAlign = TextAlign.Center)
-        }
+        Text(stringResource(R.string.destination_placeholder), textAlign = TextAlign.Center)
     }
 }
