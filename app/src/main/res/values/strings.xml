@@ -2,6 +2,9 @@
     <string name="app_name">Vaultroid</string>
     <string name="brand_tagline">Beyond Banking.</string>
     <string name="signed_out_message">Sign-in is not available yet.</string>
+    <string name="startup_read_error">Couldn’t load your progress</string>
+    <string name="startup_retry">Retry</string>
+    <string name="startup_retrying">Retrying…</string>
     <string name="destination_home">Home</string>
     <string name="destination_cards">Cards</string>
     <string name="destination_analytics">Analytics</string>

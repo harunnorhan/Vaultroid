@@ -9,7 +9,7 @@ plugins {
 
 tasks.register("qualityCheck") {
     group = "verification"
-    description = "Assembles, lints, and runs debug unit tests for the app and design system."
+    description = "Assembles, lints, and runs debug unit tests for all Android modules."
     dependsOn(
         ":app:assembleDebug",
         ":app:lintDebug",
@@ -17,5 +17,8 @@ tasks.register("qualityCheck") {
         ":core:designsystem:assembleDebug",
         ":core:designsystem:lintDebug",
         ":core:designsystem:testDebugUnitTest",
+        ":feature:onboarding:assembleDebug",
+        ":feature:onboarding:lintDebug",
+        ":feature:onboarding:testDebugUnitTest",
     )
 }
