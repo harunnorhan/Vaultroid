@@ -22,7 +22,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.painterResource
@@ -46,11 +49,16 @@ import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.vaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.motion.VaultroidMotion
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
+import io.github.harunnorhan.vaultroid.feature.onboarding.OnboardingScreen
 import io.github.harunnorhan.vaultroid.startup.SignedOutContent
+import io.github.harunnorhan.vaultroid.startup.StartupState
 import kotlinx.serialization.Serializable
 
 @Serializable
 private data object SignedOut
+
+@Serializable
+private data object Onboarding
 
 private sealed interface ProtectedRoute
 
@@ -90,15 +98,41 @@ private val topLevelDestinations = listOf(
 )
 
 @Composable
-internal fun SignedOutShell(modifier: Modifier = Modifier) {
-    Scaffold(modifier = modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { padding ->
-        NavHost(
-            navController = rememberNavController(),
-            startDestination = SignedOut,
-            modifier = Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(),
-        ) {
-            composable<SignedOut> {
-                SignedOutContent()
+internal fun PublicShell(
+    onboarding: StartupState.Onboarding?,
+    onCompleteOnboarding: () -> Unit,
+    onFirstContentReady: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val startDestination = if (onboarding == null) SignedOut else Onboarding
+    // Use a new controller and saved-state key after completion to discard the onboarding stack.
+    key(startDestination) {
+        val currentOnboarding by rememberUpdatedState(onboarding)
+        val currentComplete by rememberUpdatedState(onCompleteOnboarding)
+        val currentContentReady by rememberUpdatedState(onFirstContentReady)
+        Scaffold(modifier = modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { padding ->
+            NavHost(
+                navController = rememberNavController(),
+                startDestination = startDestination,
+                modifier = Modifier.padding(padding).consumeWindowInsets(padding).fillMaxSize(),
+            ) {
+                if (startDestination == Onboarding) {
+                    composable<Onboarding> {
+                        val state = checkNotNull(currentOnboarding)
+                        OnboardingScreen(
+                            isSaving = state.isSaving,
+                            saveFailed = state.saveFailed,
+                            onComplete = currentComplete,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                        SideEffect(currentContentReady)
+                    }
+                } else {
+                    composable<SignedOut> {
+                        SignedOutContent()
+                        SideEffect(currentContentReady)
+                    }
+                }
             }
         }
     }

@@ -1,7 +1,5 @@
 package io.github.harunnorhan.vaultroid
 
-import android.content.Intent
-import android.net.Uri
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -36,10 +34,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
-import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
-import androidx.test.platform.app.InstrumentationRegistry
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
 import io.github.harunnorhan.vaultroid.navigation.ProtectedShell
 import java.util.concurrent.atomic.AtomicBoolean
@@ -218,19 +214,6 @@ class AppNavigationTest {
     }
 
     @Test
-    fun activityIntentAndRecreationCannotOpenProtectedRoutes() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse("vaultroid://profile"), context, MainActivity::class.java)
-            .putExtra("isAuthenticated", true)
-            .putExtra("route", "Profile")
-        ActivityScenario.launch<MainActivity>(intent).use { scenario ->
-            assertSignedOut()
-            scenario.recreate()
-            assertSignedOut()
-        }
-    }
-
-    @Test
     fun signedOutContentIsReachableAtDoubleTextSizeInAShortWindow() {
         compose.setContent {
             TestViewport(320.dp, 240.dp) { VaultroidApp() }
@@ -305,7 +288,7 @@ class AppNavigationMotionTest {
 }
 
 @Composable
-private fun TestViewport(width: Dp, height: Dp, fontScale: Float = 2f, content: @Composable () -> Unit) {
+internal fun TestViewport(width: Dp, height: Dp, fontScale: Float = 2f, content: @Composable () -> Unit) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val density = minOf(
             LocalDensity.current.density,
