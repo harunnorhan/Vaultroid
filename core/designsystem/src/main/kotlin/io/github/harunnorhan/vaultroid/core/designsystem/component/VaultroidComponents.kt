@@ -76,6 +76,7 @@ fun VaultroidButton(
     loading: Boolean = false,
     loadingLabel: String = text,
     reduceMotion: Boolean = false,
+    trailingIcon: (@Composable () -> Unit)? = null,
 ) {
     val actionEnabled = enabled && !loading
     Button(
@@ -119,8 +120,12 @@ fun VaultroidButton(
                 text = loadingLabel,
                 modifier = Modifier.clearAndSetSemantics { this.text = AnnotatedString(text) },
             )
-        } else {
+        } else if (trailingIcon == null) {
             Text(text)
+        } else {
+            Text(text, modifier = Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(VaultroidSpacing.D8))
+            trailingIcon()
         }
     }
 }

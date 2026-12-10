@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="onboarding_brand" translatable="false">Vaultroid</string>
+    <string name="onboarding_banking_title">Modern Banking Experience.</string>
+    <string name="onboarding_banking_body">Explore how to manage your finances from one app.</string>
+    <string name="onboarding_security_title">Security and Control.</string>
+    <string name="onboarding_security_body">Explore the account controls planned for the Vaultroid experience.</string>
+    <string name="onboarding_analytics_title">Understand Your Spending.</string>
+    <string name="onboarding_analytics_body">See how spending categories can help you track expenses and work toward financial goals.</string>
+    <string name="onboarding_skip">Skip</string>
+    <string name="onboarding_next">Next</string>
+    <string name="onboarding_get_started">Get Started</string>
+    <string name="onboarding_page_position">Page %1$d of %2$d</string>
+    <string name="onboarding_saving">Saving progress</string>
+    <string name="onboarding_save_failure">Couldn’t save your progress. Try again.</string>
+</resources>
