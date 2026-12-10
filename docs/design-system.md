@@ -1,6 +1,6 @@
 # Vaultroid design system
 
-`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:app` applies the theme to the starter activity, which shows the Vaultroid wordmark and greeting. The app owns the screen and Hilt setup.
+`:core:designsystem` provides a dark Material 3 theme, locally bundled typography, design tokens, graphics, and reusable Compose components. `:app` applies the theme and Vaultroid wordmark to the signed-out placeholder. The app owns the screen, typed navigation hosts, adaptive app shell, and Hilt setup.
 
 ## Theme and components
 
@@ -10,6 +10,12 @@
 - Use `VaultroidButton`, `VaultroidTextField`, `VaultroidCard`, `VaultroidSkeleton`, `VaultroidState`, `VaultroidNavigationBar`, `VaultroidBottomSheet`, `VaultroidResultMark`, and `VaultroidWordmark` as UI primitives. The host owns localized labels, inputs and validation, navigation selection, and sheet visibility.
 - Give interactive controls descriptive labels and touch targets of at least 48 dp. Supply text for errors and results. Use a null content description for decorative graphics or when nearby text already conveys their meaning. Use `VaultroidIcons` for icon resource IDs and pair status icons with text.
 - Loading buttons prevent repeat clicks while busy. A localized `loadingLabel` can describe the loading state. Pass `reduceMotion` when the host requests reduced motion. The button progress indicator, skeleton, and result mark also use a static presentation when Android's animation duration scale is zero.
+
+## App navigation
+
+The app shell presents Home, Cards, Analytics, More, and Profile in that order. It switches from a bottom navigation bar below 600 dp to a navigation rail at 600 dp and wider. The app owns the destinations, localized labels, selection, and back-stack state. Instrumentation supplies granted access to exercise this shell. The installed app opens on the signed-out placeholder.
+
+The bottom bar uses equal-width tabs when their labels fit at the current font scale. Otherwise it sizes tabs around their labels and scrolls horizontally if they still need more room. Each label stays on one line, and the selected tab stays visible when the layout changes.
 
 ## Asset provenance
 
@@ -56,5 +62,5 @@ Each value hashes the UTF-8 manifest of the matching files, sorted lexicographic
 
 - Open `VaultroidPreviews.kt` with the debug build variant selected in Android Studio. `VaultroidComponentsPreview` provides compact at 393 dp, compact at 320 dp with 2× font scale, and expanded at 960 dp. Use interactive mode for `VaultroidSheetPreview` to open and dismiss the sheet.
 - Run `./gradlew :core:designsystem:testDebugUnitTest` to check width breakpoints and the contrast of theme colors. Run `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across both modules.
-- Run `./gradlew :app:connectedDebugAndroidTest` with the intended test device connected. The suite exercises startup, interaction and semantics, compact layout with 2× font scale, and motion behavior.
+- Run `./gradlew :app:connectedDebugAndroidTest` with the intended test device connected. The suite exercises signed-out startup, typed destination navigation and restoration, state reset when access changes, adaptive navigation, interaction and semantics, compact layout with 2× font scale, and motion behavior.
 - On applicable devices, check focus order, screen-reader labels, system animation settings, and layout around width boundaries, in landscape, and in resized or folded windows. Use the [device matrix and reporting guidance](development-workflow.md#desired-multi-device-coverage).
