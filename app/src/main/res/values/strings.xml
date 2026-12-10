@@ -1,4 +1,10 @@
 <resources>
     <string name="app_name">Vaultroid</string>
-    <string name="starter_greeting">Hello %1$s!</string>
+    <string name="signed_out_message">Sign-in is not available yet.</string>
+    <string name="destination_home">Home</string>
+    <string name="destination_cards">Cards</string>
+    <string name="destination_analytics">Analytics</string>
+    <string name="destination_more">More</string>
+    <string name="destination_profile">Profile</string>
+    <string name="destination_placeholder">This section is planned.</string>
 </resources>
