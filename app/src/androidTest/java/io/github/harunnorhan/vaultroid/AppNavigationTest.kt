@@ -230,6 +230,17 @@ class AppNavigationTest {
         }
     }
 
+    @Test
+    fun signedOutContentIsReachableAtDoubleTextSizeInAShortWindow() {
+        compose.setContent {
+            TestViewport(320.dp, 240.dp) { VaultroidApp() }
+        }
+
+        compose.onNodeWithText("Beyond Banking.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Sign-in is not available yet.").performScrollTo().assertIsDisplayed()
+        destinations.forEach { navigationItem(it).assertDoesNotExist() }
+    }
+
     private fun select(name: String) {
         navigationItem(name).performClick()
     }
@@ -241,6 +252,7 @@ class AppNavigationTest {
     }
 
     private fun assertSignedOut() {
+        compose.onNodeWithText("Beyond Banking.").assertIsDisplayed()
         compose.onNodeWithText("Sign-in is not available yet.").assertIsDisplayed()
         destinations.forEach { navigationItem(it).assertDoesNotExist() }
     }
