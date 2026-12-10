@@ -31,9 +31,11 @@ class ExampleInstrumentedTest {
     }
 
     @Test
-    fun startupUsesHiltApplicationAndDisplaysBrandAndGreeting() {
+    fun startupUsesHiltApplicationAndDisplaysSignedOutShell() {
         assertTrue(composeRule.activity.application is VaultroidApplication)
         composeRule.onNodeWithContentDescription("Vaultroid").assertIsDisplayed()
-        composeRule.onNodeWithText("Hello Android!").assertIsDisplayed()
+        composeRule.onNodeWithText("Sign-in is not available yet.").assertIsDisplayed()
+        composeRule.onNodeWithText("Hello Android!").assertDoesNotExist()
+        composeRule.onNodeWithText("Home").assertDoesNotExist()
     }
 }
