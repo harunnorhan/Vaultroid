@@ -1,4 +1,5 @@
 plugins {
+    alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.android.application) apply false
     alias(libs.plugins.android.library) apply false
     alias(libs.plugins.kotlin.compose) apply false
@@ -9,14 +10,19 @@ plugins {
 
 tasks.register("qualityCheck") {
     group = "verification"
-    description = "Assembles, lints, and runs debug unit tests for all Android modules."
+    description = "Assembles, lints, and runs debug unit tests for all Android modules and builds and tests JVM modules."
     dependsOn(
+        ":core:domain:build",
+        ":core:data:build",
         ":app:assembleDebug",
         ":app:lintDebug",
         ":app:testDebugUnitTest",
         ":core:designsystem:assembleDebug",
         ":core:designsystem:lintDebug",
         ":core:designsystem:testDebugUnitTest",
+        ":feature:auth:assembleDebug",
+        ":feature:auth:lintDebug",
+        ":feature:auth:testDebugUnitTest",
         ":feature:onboarding:assembleDebug",
         ":feature:onboarding:lintDebug",
         ":feature:onboarding:testDebugUnitTest",

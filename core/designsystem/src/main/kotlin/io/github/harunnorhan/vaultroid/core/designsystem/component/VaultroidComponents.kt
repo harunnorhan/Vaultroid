@@ -22,6 +22,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.input.TextFieldLineLimits
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -41,6 +44,7 @@ import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextFieldLabelPosition
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
@@ -159,6 +163,45 @@ fun VaultroidTextField(
         singleLine = true,
     )
 }
+
+@Composable
+fun VaultroidTextField(
+    state: TextFieldState,
+    label: String,
+    modifier: Modifier = Modifier,
+    error: String? = null,
+    enabled: Boolean = true,
+    leadingIcon: (@Composable () -> Unit)? = null,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+) {
+    OutlinedTextField(
+        state = state,
+        modifier = modifier.fillMaxWidth().semantics { if (error != null) this.error(error) },
+        enabled = enabled,
+        label = { Text(label) },
+        labelPosition = fieldLabelPosition(),
+        leadingIcon = leadingIcon,
+        supportingText = error?.let { { Text(it) } },
+        isError = error != null,
+        shape = RoundedCornerShape(VaultroidRadius.R12),
+        colors = fieldColors(),
+        keyboardOptions = keyboardOptions,
+        lineLimits = TextFieldLineLimits.SingleLine,
+    )
+}
+
+@Composable
+internal fun fieldLabelPosition(): TextFieldLabelPosition =
+    if (LocalDensity.current.fontScale > 1.3f) TextFieldLabelPosition.Above() else TextFieldLabelPosition.Attached()
+
+@Composable
+internal fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedContainerColor = VaultroidColors.Surface,
+    unfocusedContainerColor = VaultroidColors.Surface,
+    errorContainerColor = VaultroidColors.Surface,
+    errorLabelColor = VaultroidColors.TextPrimary,
+    errorSupportingTextColor = VaultroidColors.TextPrimary,
+)
 
 @Composable
 fun VaultroidCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {

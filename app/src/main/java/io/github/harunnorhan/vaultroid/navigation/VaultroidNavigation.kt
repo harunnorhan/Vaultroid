@@ -50,12 +50,11 @@ import io.github.harunnorhan.vaultroid.core.designsystem.layout.vaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.motion.VaultroidMotion
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
 import io.github.harunnorhan.vaultroid.feature.onboarding.OnboardingScreen
-import io.github.harunnorhan.vaultroid.startup.SignedOutContent
 import io.github.harunnorhan.vaultroid.startup.StartupState
 import kotlinx.serialization.Serializable
 
 @Serializable
-private data object SignedOut
+private data object SignIn
 
 @Serializable
 private data object Onboarding
@@ -101,13 +100,15 @@ private val topLevelDestinations = listOf(
 internal fun PublicShell(
     onboarding: StartupState.Onboarding?,
     onCompleteOnboarding: () -> Unit,
+    signInContent: @Composable () -> Unit,
     onFirstContentReady: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val startDestination = if (onboarding == null) SignedOut else Onboarding
+    val startDestination = if (onboarding == null) SignIn else Onboarding
     // Use a new controller and saved-state key after completion to discard the onboarding stack.
     key(startDestination) {
         val currentOnboarding by rememberUpdatedState(onboarding)
+        val currentSignIn by rememberUpdatedState(signInContent)
         val currentComplete by rememberUpdatedState(onCompleteOnboarding)
         val currentContentReady by rememberUpdatedState(onFirstContentReady)
         Scaffold(modifier = modifier.fillMaxSize(), contentWindowInsets = WindowInsets.safeDrawing) { padding ->
@@ -128,8 +129,8 @@ internal fun PublicShell(
                         SideEffect(currentContentReady)
                     }
                 } else {
-                    composable<SignedOut> {
-                        SignedOutContent()
+                    composable<SignIn> {
+                        currentSignIn()
                         SideEffect(currentContentReady)
                     }
                 }

@@ -37,8 +37,10 @@ jobs:
       - name: Assemble, lint, and test release
         run: |
           ./gradlew --no-build-cache -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
+            :core:domain:build :core:data:build \
             :app:assembleRelease :app:lintRelease :app:testReleaseUnitTest \
             :core:designsystem:assembleRelease :core:designsystem:lintRelease :core:designsystem:testReleaseUnitTest \
+            :feature:auth:assembleRelease :feature:auth:lintRelease :feature:auth:testReleaseUnitTest \
             :feature:onboarding:assembleRelease :feature:onboarding:lintRelease :feature:onboarding:testReleaseUnitTest
           test -s app/build/outputs/apk/release/app-release-unsigned.apk
           test -s app/build/outputs/mapping/release/mapping.txt

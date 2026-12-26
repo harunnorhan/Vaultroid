@@ -25,7 +25,7 @@ class ExampleInstrumentedTest {
     }
 
     @Test
-    fun startupUsesHiltApplicationAndCanReachSignedOutShell() {
+    fun startupUsesHiltApplicationAndCanReachDemoSignIn() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             scenario.onActivity { activity -> assertTrue(activity.application is VaultroidApplication) }
             reachSignedOut()
@@ -75,41 +75,41 @@ class ExampleInstrumentedTest {
             assertNoProtectedDestinations()
         }
     }
+}
 
-    private fun reachSignedOut() {
-        // Use the real Activity frame clock while Android waits for the splash handoff.
-        await("Onboarding or SignedOut") { signedOutIsVisible() || skipAction() != null }
-        if (!signedOutIsVisible()) {
-            assertNoProtectedDestinations()
-            assertTrue(requireNotNull(skipAction()).performAction(AccessibilityNodeInfo.ACTION_CLICK))
-        }
-        await("SignedOut") { signedOutIsVisible() }
+internal fun reachSignedOut() {
+    // Use the real Activity frame clock while Android waits for the splash handoff.
+    await("Onboarding or SignedOut") { signedOutIsVisible() || skipAction() != null }
+    if (!signedOutIsVisible()) {
+        assertNoProtectedDestinations()
+        assertTrue(requireNotNull(skipAction()).performAction(AccessibilityNodeInfo.ACTION_CLICK))
     }
+    await("SignedOut") { signedOutIsVisible() }
+}
 
-    private fun assertNoProtectedDestinations() {
-        val protectedLabels = setOf("Home", "Cards", "Analytics", "More", "Profile")
-        assertTrue(visibleNodes { text?.toString() in protectedLabels }.isEmpty())
+internal fun assertNoProtectedDestinations() {
+    val protectedLabels = setOf("Home", "Cards", "Analytics", "More", "Profile")
+    assertTrue(visibleNodes { text?.toString() in protectedLabels }.isEmpty())
+}
+
+private fun signedOutIsVisible() = visibleNodes { text?.toString() == "Demo mode" }.isNotEmpty()
+
+private fun skipAction() = visibleNodes { text?.toString() == "Skip" }.firstOrNull()?.let { label ->
+    generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
+}
+
+internal fun visibleNodes(matches: AccessibilityNodeInfo.() -> Boolean): List<AccessibilityNodeInfo> {
+    fun AccessibilityNodeInfo.walk(): Sequence<AccessibilityNodeInfo> = sequence {
+        if (isVisibleToUser) yield(this@walk)
+        repeat(childCount) { index -> getChild(index)?.let { yieldAll(it.walk()) } }
     }
+    return InstrumentationRegistry.getInstrumentation().uiAutomation.rootInActiveWindow?.walk()?.filter(matches)?.toList().orEmpty()
+}
 
-    private fun signedOutIsVisible() = visibleNodes { text?.toString() == "Sign-in is not available yet." }.isNotEmpty()
-
-    private fun skipAction() = visibleNodes { text?.toString() == "Skip" }.firstOrNull()?.let { label ->
-        generateSequence(label) { it.parent }.firstOrNull { it.isClickable }
-    }
-
-    private fun visibleNodes(matches: AccessibilityNodeInfo.() -> Boolean): List<AccessibilityNodeInfo> {
-        fun AccessibilityNodeInfo.walk(): Sequence<AccessibilityNodeInfo> = sequence {
-            if (isVisibleToUser) yield(this@walk)
-            repeat(childCount) { index -> getChild(index)?.let { yieldAll(it.walk()) } }
-        }
-        return instrumentation.uiAutomation.rootInActiveWindow?.walk()?.filter(matches)?.toList().orEmpty()
-    }
-
-    private fun await(description: String, ready: () -> Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 10_000L
-        while (!ready()) {
-            check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $description" }
-            SystemClock.sleep(50)
-        }
+internal fun await(description: String, ready: () -> Boolean) {
+    val deadline = SystemClock.uptimeMillis() + 10_000L
+    while (!ready()) {
+        check(SystemClock.uptimeMillis() < deadline) { "Timed out waiting for $description" }
+        SystemClock.sleep(50)
     }
 }
