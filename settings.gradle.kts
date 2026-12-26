@@ -25,4 +25,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "Vaultroid"
-include(":app", ":core:data", ":core:designsystem", ":core:domain", ":feature:onboarding")
+include(":app", ":core:data", ":core:designsystem", ":core:domain", ":feature:auth", ":feature:onboarding")

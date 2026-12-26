@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.input.TextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -59,6 +60,7 @@ import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidButt
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidCard
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavItem
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationBar
+import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidPasswordField
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidSkeleton
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidState
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidTextField
@@ -75,6 +77,30 @@ import org.junit.runner.RunWith
 class DesignSystemComponentsTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun secureFieldExposesErrorsAndDoesNotOfferClipboardExport() {
+        val field = TextFieldState()
+        compose.setContent {
+            VaultroidTheme {
+                VaultroidPasswordField(
+                    state = field,
+                    label = "Password",
+                    visible = false,
+                    visibilityActionLabel = "Show password",
+                    onToggleVisibility = {},
+                    onDone = {},
+                    modifier = Modifier.testTag("secure"),
+                    error = "Password required",
+                )
+            }
+        }
+        compose.onNodeWithTag("secure")
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Password))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Error, "Password required"))
+            .assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsActions.CopyText))
+            .assert(SemanticsMatcher.keyNotDefined(androidx.compose.ui.semantics.SemanticsActions.CutText))
+    }
 
     @Test
     fun buttonAcceptsOnlyEnabledIdleClicks() {
