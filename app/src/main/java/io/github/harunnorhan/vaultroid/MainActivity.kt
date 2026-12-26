@@ -11,10 +11,12 @@ import androidx.compose.runtime.getValue
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dagger.hilt.android.AndroidEntryPoint
+import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.startup.StartupViewModel
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
+    private val signInViewModel: SignInViewModel by viewModels()
     private val startupViewModel: StartupViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -29,6 +31,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val startupState by startupViewModel.state.collectAsStateWithLifecycle()
             VaultroidApp(
+                auth = signInViewModel,
                 startupState = startupState,
                 onCompleteOnboarding = startupViewModel::completeOnboarding,
                 onRetryStartup = startupViewModel::retryStartup,

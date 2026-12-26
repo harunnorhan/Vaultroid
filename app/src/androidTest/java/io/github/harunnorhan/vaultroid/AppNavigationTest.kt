@@ -36,9 +36,11 @@ import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
+import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthRepository
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
+import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.navigation.ProtectedShell
-import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.floor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -49,13 +51,16 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppNavigationTest {
+    private val auth = SignInViewModel(DemoAuthRepository())
+
     @get:Rule
     val compose = createComposeRule()
 
     @Test
     fun allTabsAreReachableAndLabeledAt320DpWithDoubleText() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(320.dp, 300.dp) { VaultroidApp(isAuthenticated = true) }
+            TestViewport(320.dp, 300.dp) { VaultroidApp(auth) }
         }
 
         compose.onNode(horizontalScroll).assertExists()
@@ -73,8 +78,9 @@ class AppNavigationTest {
 
     @Test
     fun allTabsFitWithoutScrollingAt320DpWithNormalText() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(320.dp, 300.dp, fontScale = 1f) { VaultroidApp(isAuthenticated = true) }
+            TestViewport(320.dp, 300.dp, fontScale = 1f) { VaultroidApp(auth) }
         }
 
         compose.onNode(horizontalScroll).assertDoesNotExist()
@@ -88,8 +94,9 @@ class AppNavigationTest {
     @Test
     fun resizingToScrollableBarKeepsTheSelectedTabVisible() {
         val width = mutableStateOf(592.dp)
+        compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(width.value, 400.dp) { VaultroidApp(isAuthenticated = true) }
+            TestViewport(width.value, 400.dp) { VaultroidApp(auth) }
         }
         compose.onNode(horizontalScroll).assertDoesNotExist()
         select("Profile")
@@ -103,8 +110,9 @@ class AppNavigationTest {
 
     @Test
     fun allRailItemsRemainReachableAt600DpWithShortHeightAndDoubleText() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(600.dp, 248.dp) { VaultroidApp(isAuthenticated = true) }
+            TestViewport(600.dp, 248.dp) { VaultroidApp(auth) }
         }
 
         destinations.forEach { name ->
@@ -117,7 +125,8 @@ class AppNavigationTest {
 
     @Test
     fun tabReselectionDoesNotDuplicateTheBackStack() {
-        compose.setContent { VaultroidApp(isAuthenticated = true) }
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        compose.setContent { VaultroidApp(auth) }
 
         select("Cards")
         select("Analytics")
@@ -157,8 +166,9 @@ class AppNavigationTest {
     @Test
     fun windowResizeKeepsCurrentDestinationAndTabSelection() {
         val width = mutableStateOf(320.dp)
+        compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(width.value, 480.dp) { VaultroidApp(isAuthenticated = true) }
+            TestViewport(width.value, 480.dp) { VaultroidApp(auth) }
         }
 
         navigationItem("More").performScrollTo()
@@ -173,8 +183,9 @@ class AppNavigationTest {
 
     @Test
     fun savedNavigationRestoresWhileAccessIsGranted() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(isAuthenticated = true) }
+        restoration.setContent { VaultroidApp(auth) }
 
         select("Cards")
         select("Profile")
@@ -186,41 +197,53 @@ class AppNavigationTest {
 
     @Test
     fun revokingAccessDiscardsProtectedNavigation() {
-        val access = mutableStateOf(true)
-        compose.setContent { VaultroidApp(isAuthenticated = access.value) }
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        compose.setContent { VaultroidApp(auth) }
 
         select("Analytics")
         select("Profile")
-        compose.runOnIdle { access.value = false }
+        compose.runOnIdle { auth.revoke() }
         assertSignedOut()
-        compose.runOnIdle { access.value = true }
+        compose.runOnIdle { auth.grantDemoAccess() }
         assertDestination("Home")
     }
 
     @Test
     fun restoredProtectedStackCannotOverrideSignedOutAccess() {
-        val accessAtRestore = AtomicBoolean(true)
-        val access = mutableStateOf<() -> Boolean>(accessAtRestore::get)
+        var currentOwner = auth
+        compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(isAuthenticated = access.value()) }
+        restoration.setContent { VaultroidApp(currentOwner) }
 
         select("Profile")
         // The previously active host is still protected when its navigation state is saved.
-        accessAtRestore.set(false)
+        currentOwner = SignInViewModel(DemoAuthRepository())
         restoration.emulateSavedInstanceStateRestore()
         assertSignedOut()
-        compose.runOnIdle { access.value = { true } }
+        compose.runOnIdle { currentOwner.grantDemoAccess() }
+        assertDestination("Home")
+    }
+
+    @Test
+    fun twoGrantsWithoutAnInterveningFrameStillUseDifferentTabStacks() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        compose.setContent { VaultroidApp(auth) }
+        select("Profile")
+        compose.runOnIdle {
+            auth.revoke()
+            auth.grantDemoAccess()
+        }
         assertDestination("Home")
     }
 
     @Test
     fun signedOutContentIsReachableAtDoubleTextSizeInAShortWindow() {
         compose.setContent {
-            TestViewport(320.dp, 240.dp) { VaultroidApp() }
+            TestViewport(320.dp, 240.dp) { VaultroidApp(auth) }
         }
 
         compose.onNodeWithText("Beyond Banking.").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("Sign-in is not available yet.").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Demo mode").performScrollTo().assertIsDisplayed()
         destinations.forEach { navigationItem(it).assertDoesNotExist() }
     }
 
@@ -236,7 +259,7 @@ class AppNavigationTest {
 
     private fun assertSignedOut() {
         compose.onNodeWithText("Beyond Banking.").assertIsDisplayed()
-        compose.onNodeWithText("Sign-in is not available yet.").assertIsDisplayed()
+        compose.onNodeWithText("Demo mode").assertIsDisplayed()
         destinations.forEach { navigationItem(it).assertDoesNotExist() }
     }
 
@@ -267,6 +290,8 @@ class AppNavigationTest {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class AppNavigationMotionTest {
+    private val auth = SignInViewModel(DemoAuthRepository())
+
     @get:Rule
     val compose = createComposeRule(effectContext = object : MotionDurationScale {
         override val scaleFactor = 0f
@@ -274,7 +299,8 @@ class AppNavigationMotionTest {
 
     @Test
     fun zeroMotionScaleFinishesTheTabTransitionWithoutTheNormalFade() {
-        compose.setContent { VaultroidApp(isAuthenticated = true) }
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        compose.setContent { VaultroidApp(auth) }
         val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
         compose.onNode(hasText("Home") and heading).assertIsDisplayed()
 
@@ -286,6 +312,8 @@ class AppNavigationMotionTest {
         compose.onNode(hasText("Home") and heading).assertDoesNotExist()
     }
 }
+
+private fun SignInViewModel.grantDemoAccess() = submit(DemoAuthFixture.email, DemoAuthFixture.password)
 
 @Composable
 internal fun TestViewport(width: Dp, height: Dp, fontScale: Float = 2f, content: @Composable () -> Unit) {

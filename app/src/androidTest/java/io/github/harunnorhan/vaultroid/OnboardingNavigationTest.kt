@@ -21,6 +21,8 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.unit.dp
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthRepository
+import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.startup.StartupState
 import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertEquals
@@ -30,6 +32,8 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class OnboardingNavigationTest {
+    private val auth = SignInViewModel(DemoAuthRepository())
+
     @get:Rule
     val compose = createComposeRule()
 
@@ -38,6 +42,7 @@ class OnboardingNavigationTest {
         var completions = 0
         compose.setContent {
             VaultroidApp(
+                auth = auth,
                 startupState = StartupState.Onboarding(),
                 onCompleteOnboarding = { completions++ },
             )
@@ -59,7 +64,7 @@ class OnboardingNavigationTest {
     @Test
     fun incompleteOnboardingRestoresItsCurrentPage() {
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(startupState = StartupState.Onboarding()) }
+        restoration.setContent { VaultroidApp(auth = auth, startupState = StartupState.Onboarding()) }
 
         compose.onNodeWithContentDescription("Next").performClick()
         assertPage(2, "Security and Control.")
@@ -74,6 +79,7 @@ class OnboardingNavigationTest {
         var completions = 0
         compose.setContent {
             VaultroidApp(
+                auth = auth,
                 startupState = state.value,
                 onCompleteOnboarding = {
                     completions++
@@ -85,7 +91,7 @@ class OnboardingNavigationTest {
         compose.onNodeWithContentDescription("Next").performClick()
         compose.onNodeWithText("Skip").performClick()
         compose.onNodeWithText("Skip").assertIsNotEnabled()
-        compose.onNodeWithText("Sign-in is not available yet.").assertDoesNotExist()
+        compose.onNodeWithText("Demo mode").assertDoesNotExist()
 
         compose.runOnIdle { state.value = StartupState.Onboarding(saveFailed = true) }
         assertPage(2, "Security and Control.")
@@ -96,7 +102,7 @@ class OnboardingNavigationTest {
             state.value = StartupState.SignedOut
         }
 
-        compose.onNodeWithText("Sign-in is not available yet.").assertIsDisplayed()
+        compose.onNodeWithText("Demo mode").assertIsDisplayed()
         compose.onNodeWithText("Skip").assertDoesNotExist()
     }
 
@@ -106,6 +112,7 @@ class OnboardingNavigationTest {
         val restoration = StateRestorationTester(compose)
         restoration.setContent {
             VaultroidApp(
+                auth = auth,
                 startupState = if (completedAtRestore.get()) StartupState.SignedOut else StartupState.Onboarding(),
             )
         }
@@ -115,7 +122,7 @@ class OnboardingNavigationTest {
         completedAtRestore.set(true)
         restoration.emulateSavedInstanceStateRestore()
 
-        compose.onNodeWithText("Sign-in is not available yet.").assertIsDisplayed()
+        compose.onNodeWithText("Demo mode").assertIsDisplayed()
         compose.onNodeWithText("Security and Control.").assertDoesNotExist()
         compose.onNodeWithText("Profile").assertDoesNotExist()
     }
@@ -126,20 +133,21 @@ class OnboardingNavigationTest {
         val ready = AtomicBoolean(false)
         compose.setContent {
             VaultroidApp(
+                auth = auth,
                 startupState = startupState.value,
                 onRetryStartup = { startupState.value = StartupState.Onboarding() },
                 onFirstContentReady = { ready.set(true) },
             )
         }
 
-        compose.onNodeWithText("Sign-in is not available yet.").assertDoesNotExist()
+        compose.onNodeWithText("Demo mode").assertDoesNotExist()
         compose.onNodeWithText("Modern Banking Experience.").assertDoesNotExist()
         compose.runOnIdle {
             assertEquals(false, ready.get())
             startupState.value = StartupState.ReadError()
         }
         compose.onNodeWithText("Couldn’t load your progress").assertIsDisplayed()
-        compose.onNodeWithText("Sign-in is not available yet.").assertDoesNotExist()
+        compose.onNodeWithText("Demo mode").assertDoesNotExist()
         compose.onNodeWithText("Modern Banking Experience.").assertDoesNotExist()
         compose.runOnIdle { assertEquals(true, ready.get()) }
 
@@ -151,7 +159,7 @@ class OnboardingNavigationTest {
     fun shortCompactWindowKeepsTheContentAndActionsReachableAtDoubleTextSize() {
         compose.setContent {
             TestViewport(320.dp, 240.dp) {
-                VaultroidApp(startupState = StartupState.Onboarding())
+                VaultroidApp(auth = auth, startupState = StartupState.Onboarding())
             }
         }
 
@@ -173,6 +181,8 @@ class OnboardingNavigationTest {
 @OptIn(ExperimentalTestApi::class)
 @RunWith(AndroidJUnit4::class)
 class OnboardingMotionTest {
+    private val auth = SignInViewModel(DemoAuthRepository())
+
     @get:Rule
     val compose = createComposeRule(effectContext = object : MotionDurationScale {
         override val scaleFactor = 0f
@@ -180,7 +190,7 @@ class OnboardingMotionTest {
 
     @Test
     fun nextUsesAnImmediatePageChangeAtZeroMotionScale() {
-        compose.setContent { VaultroidApp(startupState = StartupState.Onboarding()) }
+        compose.setContent { VaultroidApp(auth = auth, startupState = StartupState.Onboarding()) }
         compose.onNodeWithText("Modern Banking Experience.").assertIsDisplayed()
 
         compose.mainClock.autoAdvance = false
