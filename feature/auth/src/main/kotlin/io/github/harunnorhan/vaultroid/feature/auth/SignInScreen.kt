@@ -130,6 +130,7 @@ fun SignInScreen(
     onInputChanged: () -> Unit,
     onAbandon: () -> Unit,
     fillDemo: ((String, String) -> Unit) -> Unit,
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val fields = remember { SignInFields() }
@@ -195,6 +196,12 @@ fun SignInScreen(
             focus.clearFocus()
             fillDemo(fields::populate)
             onInputChanged()
+        },
+        onLogout = {
+            autofill?.cancel()
+            focus.clearFocus()
+            fields.clear()
+            onLogout()
         },
         modifier = modifier,
     )
@@ -270,9 +277,11 @@ internal fun SignInContent(
     fields: SignInFields,
     submit: () -> Unit,
     useDemo: () -> Unit,
+    onLogout: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val active = !state.isSubmitting
+    val locked = state.session as? SessionState.Locked
     val unavailable = stringResource(R.string.auth_unavailable)
     Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         val glow = painterResource(DesignSystemR.drawable.bg_ambient_glow)
@@ -283,21 +292,7 @@ internal fun SignInContent(
                 .padding(horizontal = VaultroidSpacing.D24, vertical = VaultroidSpacing.D16),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Image(
-                painterResource(DesignSystemR.drawable.ic_vaultroid_logo_primary),
-                contentDescription = null,
-                modifier = Modifier.size(72.dp),
-            )
-            Spacer(Modifier.height(VaultroidSpacing.D4))
-            VaultroidWordmark(stringResource(R.string.auth_brand), Modifier.width(160.dp))
-            Text(
-                stringResource(R.string.auth_tagline),
-                style = MaterialTheme.typography.bodyMedium,
-                fontStyle = FontStyle.Italic,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(Modifier.height(VaultroidSpacing.D24))
-            SignInSegments(unavailable)
+            if (locked == null) SignInHeader(unavailable) else LockedSessionHeader(locked.reason)
             DemoDisclosure(active, useDemo)
             Spacer(Modifier.height(VaultroidSpacing.D8))
             IdentifierField(fields, active, state.identifierError)
@@ -315,13 +310,17 @@ internal fun SignInContent(
                 modifier = Modifier.testTag("auth_password").demoInput(fields.password),
                 error = if (state.passwordMissing) stringResource(R.string.auth_password_required) else null,
             )
-            Text(
-                stringResource(R.string.auth_forgot),
-                modifier = Modifier.align(Alignment.End).unavailable(Role.Button, unavailable)
-                    .padding(vertical = VaultroidSpacing.D16),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (locked == null) {
+                Text(
+                    stringResource(R.string.auth_forgot),
+                    modifier = Modifier.align(Alignment.End).unavailable(Role.Button, unavailable)
+                        .padding(vertical = VaultroidSpacing.D16),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            } else {
+                Spacer(Modifier.height(VaultroidSpacing.D16))
+            }
             if (state.invalidCredentials) {
                 Text(
                     stringResource(R.string.auth_invalid),
@@ -333,16 +332,65 @@ internal fun SignInContent(
                 )
             }
             VaultroidButton(
-                text = stringResource(R.string.auth_sign_in),
+                text = stringResource(if (locked == null) R.string.auth_sign_in else R.string.auth_unlock),
                 onClick = submit,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("auth_submit"),
                 loading = state.isSubmitting,
-                loadingLabel = stringResource(R.string.auth_loading),
+                loadingLabel = stringResource(if (locked == null) R.string.auth_loading else R.string.auth_unlocking),
                 trailingIcon = { Icon(painterResource(VaultroidIcons.Forward), contentDescription = null) },
             )
-            UnavailableBiometrics(unavailable)
+            if (locked == null) {
+                UnavailableBiometrics(unavailable)
+            } else {
+                TextButton(
+                    onClick = onLogout,
+                    modifier = Modifier.heightIn(min = VaultroidSpacing.D48).testTag("auth_logout"),
+                ) { Text(stringResource(R.string.auth_logout)) }
+            }
         }
     }
+}
+
+@Composable
+private fun SignInHeader(unavailable: String) {
+    Image(
+        painterResource(DesignSystemR.drawable.ic_vaultroid_logo_primary),
+        contentDescription = null,
+        modifier = Modifier.size(72.dp),
+    )
+    Spacer(Modifier.height(VaultroidSpacing.D4))
+    VaultroidWordmark(stringResource(R.string.auth_brand), Modifier.width(160.dp))
+    Text(
+        stringResource(R.string.auth_tagline),
+        style = MaterialTheme.typography.bodyMedium,
+        fontStyle = FontStyle.Italic,
+        textAlign = TextAlign.Center,
+    )
+    Spacer(Modifier.height(VaultroidSpacing.D24))
+    SignInSegments(unavailable)
+}
+
+@Composable
+private fun LockedSessionHeader(reason: LockReason) {
+    val message = when (reason) {
+        LockReason.Inactivity -> R.string.auth_timeout_inactivity
+        LockReason.Background -> R.string.auth_timeout_background
+    }
+    Text(
+        stringResource(R.string.auth_session_locked),
+        modifier = Modifier.semantics {
+            heading()
+            liveRegion = LiveRegionMode.Polite
+        },
+        style = MaterialTheme.typography.headlineSmall,
+        textAlign = TextAlign.Center,
+    )
+    Text(
+        stringResource(message),
+        modifier = Modifier.padding(vertical = VaultroidSpacing.D12),
+        style = MaterialTheme.typography.bodyMedium,
+        textAlign = TextAlign.Center,
+    )
 }
 
 private fun Modifier.unavailable(controlRole: Role, reason: String) = semantics(mergeDescendants = true) {

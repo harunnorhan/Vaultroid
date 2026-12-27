@@ -1,6 +1,8 @@
 package io.github.harunnorhan.vaultroid
 
 import android.os.Build
+import android.os.SystemClock
+import android.view.View
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
@@ -8,6 +10,7 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.Espresso.pressBackUnconditionally
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import java.util.concurrent.atomic.AtomicBoolean
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -16,6 +19,76 @@ import org.junit.runner.RunWith
 // Use the real Activity frame clock through the native splash handoff, including recreation.
 @RunWith(AndroidJUnit4::class)
 class AuthenticationFlowTest {
+    @Test
+    fun shortStopKeepsProfileAndLogoutRemovesTheProtectedRoot() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openProfile(scenario)
+            scenario.moveToState(Lifecycle.State.CREATED)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            await("Profile on short return") { selected("Profile") && visible("Log out") }
+            click("Log out")
+            await("Sign In after logout") { visible("Sign In") && !visible("Session locked") }
+            assertNoProtectedDestinations()
+            assertTrue(scenario.isSecure())
+            scenario.recreate()
+            await("Signed out after recreation") { visible("Sign In") }
+            assertNoProtectedDestinations()
+            pressBackUnconditionally()
+            await("Leaving the signed-out root") { scenario.state != Lifecycle.State.RESUMED }
+        }
+    }
+
+    @Test
+    fun expiredReturnCoversOldProfileBeforeDrawingAndRecreationKeepsTheLock() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            openProfile(scenario)
+            // A fresh window has no inherited protection. Observe the real draw path on return.
+            scenario.recreate()
+            await("Retained Profile") { selected("Profile") && visible("Log out") }
+            assertFalse(scenario.isSecure())
+            val returning = AtomicBoolean()
+            val sawDraw = AtomicBoolean()
+            val uncovered = AtomicBoolean()
+            scenario.onActivity { activity ->
+                val content = activity.findViewById<View>(android.R.id.content)
+                content.viewTreeObserver.addOnDrawListener {
+                    if (returning.get()) {
+                        sawDraw.set(true)
+                        if (content.alpha > 0f && activity.window.attributes.flags and FLAG_SECURE == 0) {
+                            uncovered.set(true)
+                        }
+                    }
+                }
+            }
+            scenario.moveToState(Lifecycle.State.CREATED)
+            // Only this end-to-end case uses the real background interval. Boundary tests use virtual time.
+            SystemClock.sleep(30_000)
+            returning.set(true)
+            scenario.moveToState(Lifecycle.State.RESUMED)
+            await("Protected lock form") { visible("Session locked") && visible("Unlock") && sawDraw.get() }
+            returning.set(false)
+            assertFalse(uncovered.get())
+            assertTrue(scenario.isSecure())
+            assertNoProtectedDestinations()
+            scenario.recreate()
+            await("Retained lock") { visible("Session locked") && visible("Use demo details") }
+            fill(scenario)
+            click("Unlock")
+            await("Fresh Home after unlock") { selected("Home") && !visible("Session locked") }
+            pressBackUnconditionally()
+            await("Back cannot reopen Profile") { scenario.state != Lifecycle.State.RESUMED }
+        }
+    }
+
+    private fun openProfile(scenario: ActivityScenario<MainActivity>) {
+        reachSignedOut()
+        fill(scenario)
+        click("Sign In")
+        await("Home after Sign In") { selected("Home") }
+        click("Profile")
+        await("Profile with logout") { selected("Profile") && visible("Log out") }
+    }
+
     @Test
     fun sessionAndTabSurviveRecreationAndBackCannotReopenPublicScreens() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

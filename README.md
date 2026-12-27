@@ -10,15 +10,18 @@ Android displays a dark launch window with the Vaultroid symbol. On first launch
 
 1. Tap **Use demo details** to fill the form with a fictional account. Never enter real banking credentials.
 2. Tap **Sign In** to check the details locally. Only a successful match opens Home.
-3. Explore the Home, Cards, Analytics, More, and Profile placeholders. The app uses bottom navigation below 600 dp and a navigation rail on wider windows.
+3. Explore Home, Cards, Analytics, More, and Profile. The app uses bottom navigation below 600 dp and a navigation rail on wider windows.
+4. Choose **Log out** in Profile or on the locked screen to end the session immediately.
 
-This simulation performs no identity verification and makes no calls to Open Bank Project (OBP). Registration, password recovery, and biometric sign-in are disabled. PIN entry, logout, and session expiry are outside the current demo.
+This simulation performs no identity verification and makes no calls to Open Bank Project (OBP). Registration, password recovery, PIN entry and biometric sign-in are unavailable.
 
-The session stays in memory during rotation, resizing, and backgrounding while the activity survives. Finishing the activity or losing the process ends the session. With onboarding complete, the next fresh launch opens Sign In. The app does not save entered credentials or restore access from navigation history.
+The Demo locks after five minutes without interaction or 30 seconds in the background, whichever comes first. A short background visit does not restart the inactivity timer. When locked, use **Use demo details** and then **Unlock** to authenticate again. Unlock opens Home with a fresh tab history.
 
-Sign In requests screen capture protection for the entire window. On API 26–34, or whenever Android cannot confirm that the next screen is on display, Home and later screens stay protected until that window is destroyed. Screenshots and recordings may appear blank to protect sign-in details.
+Rotation and resizing retain the live in-memory session and its deadlines. Logout, finishing the activity or losing the process ends the session. With onboarding complete, the next fresh launch opens Sign In. The app does not save entered credentials or restore access from navigation history.
 
-Sign In excludes the form from Android Autofill. Your keyboard and enabled accessibility services may still observe input. To check an email or phone number with TalkBack, focus the field and choose **TalkBack menu → Actions → Review identifier characters**. See [Sign In privacy and accessibility](docs/design-system.md#sign-in-privacy-and-accessibility) for details.
+Sign In and Unlock request screen capture protection for the entire window. On API 26–34, or whenever Android cannot confirm that the next screen is on display, Home and later screens stay protected until that window is destroyed. Screenshots and recordings may appear blank. On API 33 and later the activity also disables task screenshots in Recents.
+
+Both forms exclude their fields from Android Autofill. Your keyboard and enabled accessibility services may still observe input. To check an email or phone number with TalkBack, focus the field and choose **TalkBack menu → Actions → Review identifier characters**. See [Sign In privacy and accessibility](docs/design-system.md#sign-in-privacy-and-accessibility) for details.
 
 ### Modules
 
@@ -26,7 +29,7 @@ Sign In excludes the form from Android Autofill. Your keyboard and enabled acces
 | --- | --- |
 | `:app` | Startup, onboarding storage, Hilt bindings, navigation, adaptive shell, and instrumentation tests |
 | `:feature:onboarding` | Three-page introduction |
-| `:feature:auth` | Sign In, validation feedback, and the activity-scoped `SignInViewModel` |
+| `:feature:auth` | Sign In, Unlock, validation feedback and the activity-scoped Demo session |
 | `:core:domain` | Pure Kotlin authentication contract, result types, and input validation |
 | `:core:data` | Stateless Kotlin Demo repository and the single synthetic account fixture |
 | `:core:designsystem` | Dark Material 3 theme, local Inter fonts, tokens, assets, and [shared components](docs/design-system.md) |

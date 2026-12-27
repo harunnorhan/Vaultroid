@@ -8,5 +8,6 @@
     <string name="destination_analytics">Analytics</string>
     <string name="destination_more">More</string>
     <string name="destination_profile">Profile</string>
+    <string name="profile_logout">Log out</string>
     <string name="destination_placeholder">This section is planned.</string>
 </resources>
