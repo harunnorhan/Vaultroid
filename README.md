@@ -36,7 +36,7 @@ Sign In excludes the form from Android Autofill. Your keyboard and enabled acces
 - Kotlin with AGP built-in Kotlin, Jetpack Compose, and Material 3
 - AndroidX Core SplashScreen 1.2.0
 - Preferences DataStore 1.3.0 for first-launch completion
-- Hilt 2.61 with KSP 2.3.15 in `:app` and `:feature:auth`
+- Hilt 2.61 with [KSP 2.3.16](docs/development-workflow.md#ksp-incremental-builds) in `:app` and `:feature:auth`
 - Gradle Wrapper 9.6.0 and Android Gradle Plugin 9.5.3
 - Minimum Android API 26, with compile and target SDK 37
 

@@ -4,7 +4,7 @@ Vaultroid uses `develop` as the default integration branch and `main` for stable
 
 ## Current baseline and planned stack
 
-The repository contains four Android modules and two pure Kotlin/JVM modules. `:app` owns startup, Hilt bindings, separate typed navigation hosts, and the adaptive app shell. It uses AndroidX Core SplashScreen 1.2.0 for the native starting window and Hilt 2.61 with KSP 2.3.15 for code generation. `:feature:onboarding` renders the introduction, `:feature:auth` owns Sign In, and `:core:designsystem` provides the dark Material 3 theme, bundled Inter typography, assets, and reusable components. See the [design system guide](design-system.md).
+The repository contains four Android modules and two pure Kotlin/JVM modules. `:app` owns startup, Hilt bindings, separate typed navigation hosts, and the adaptive app shell. It uses AndroidX Core SplashScreen 1.2.0 for the native starting window and Hilt 2.61 with KSP 2.3.16 for code generation. `:feature:onboarding` renders the introduction, `:feature:auth` owns Sign In, and `:core:designsystem` provides the dark Material 3 theme, bundled Inter typography, assets, and reusable components. See the [design system guide](design-system.md).
 
 Startup uses Preferences DataStore 1.3.0 to resolve onboarding before first draw. The completion flag lives in a dedicated file excluded from backup and device transfer. The app waits for a durable write before replacing the onboarding root. A read failure or five-second timeout offers a retry, a write failure keeps the current page, and confirmed corruption replays onboarding. Completing onboarding never grants access.
 
@@ -17,6 +17,14 @@ The `:core:model` and shared DataStore modules remain deferred. Future integrati
 The original Android CI foundation passed validation on PR #16 and `develop`. The current [Android CI workflow](../.github/workflows/android-ci.yml) uses one `Android Quality Gate` job for Gradle Wrapper validation and `./gradlew :qualityCheck`. That task runs `assembleDebug`, `lintDebug`, and `testDebugUnitTest` for `:app`, `:core:designsystem`, `:feature:auth`, and `:feature:onboarding`. It also runs `:core:domain:build` and `:core:data:build`, including their JVM tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle. If Git cannot confirm the changed paths, the job runs the Android checks.
 
 Run the [Android Release and Instrumentation workflow](../.github/workflows/android-verification.yml) manually when the approved validation plan calls for release or device checks. It runs `assembleRelease`, `lintRelease`, and `testReleaseUnitTest` for the four Android modules, builds and tests both JVM modules, and verifies the app's unsigned release APK and R8 mapping. Its separate instrumentation job runs `./gradlew :app:connectedDebugAndroidTest` on an API 37 emulator and checks the test reports for results and skipped tests. See the [local build and test commands](../README.md#build-and-test).
+
+### KSP incremental builds
+
+With AGP built-in Kotlin, KSP 2.3.15 included its own generated classes directory on its incremental classpath. After an auth library edit, the previously absent directory appeared empty. On the next unchanged build, Gradle produced one extra classpath structure record and app KSP failed with `Number of loaded files in snapshots differs.` ([Issue #31](https://github.com/harunnorhan/Vaultroid/issues/31)).
+
+[KSP 2.3.16](https://github.com/google/ksp/releases/tag/2.3.16) excludes that output from KSP's library inputs ([#3329](https://github.com/google/ksp/pull/3329)). Separately, when the saved and current snapshot file counts differ, KSP falls back to a full rebuild ([#3348](https://github.com/google/ksp/pull/3348)). Keep incremental processing enabled. The first build after the upgrade can reprocess sources because the plugin classpath changed.
+
+All 57 controlled candidate builds passed, including 10 edit-and-repeat cycles and 26 unchanged repeats. The evaluation verified exclusion and recovery independently. Incremental and clean Hilt outputs differed in duplicate intermediate files and an unused parameter name, but the packaged instructions matched. This covers the reproduced failure on the pinned toolchain. Recheck incremental builds and Hilt generation when upgrading AGP, Kotlin, KSP or Hilt.
 
 ## From requirement to post-merge synchronization
 
