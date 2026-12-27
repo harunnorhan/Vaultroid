@@ -34,9 +34,13 @@ internal fun Window.protectSignIn(): () -> Unit {
 private fun Window.releaseAfterReplacement(decor: View, owner: Any) {
     val key = R.id.sign_in_capture_owner
     val root = decor.rootSurfaceControl ?: return
-    fun stillOwned() = decor.getTag(key) === owner && decor.isAttachedToWindow &&
-        decor.rootSurfaceControl === root && decor.isHardwareAccelerated &&
-        decor.isShown && decor.windowVisibility == View.VISIBLE
+    fun stillOwned() = ownsVisibleSurface(
+        owner = owner,
+        currentOwner = decor.getTag(key),
+        root = root,
+        attachedRoot = { if (decor.isAttachedToWindow) decor.rootSurfaceControl else null },
+        canDraw = { decor.isHardwareAccelerated && decor.isShown && decor.windowVisibility == View.VISIBLE },
+    )
 
     if (!stillOwned()) return
     // A transaction can be applied separately if a draw is skipped. First require
@@ -48,7 +52,20 @@ private fun Window.releaseAfterReplacement(decor: View, owner: Any) {
         try {
             SurfaceControl.Transaction().use { transaction ->
                 transaction.addTransactionCompletedListener(context.mainExecutor) { stats ->
-                    if (accepted && stillOwned() && stats.confirmsPresentation(requestedAt)) {
+                    releaseIfConfirmed(
+                        accepted = accepted,
+                        stillOwned = ::stillOwned,
+                        presentFence = { stats.presentFence },
+                        confirm = { fence ->
+                            confirmsPresentation(
+                                requestedAt = requestedAt,
+                                valid = fence.isValid,
+                                awaitNow = { fence.await(Duration.ZERO) },
+                                latchTime = { stats.latchTimeNanos },
+                                signalTime = { fence.signalTime },
+                            )
+                        },
+                    ) {
                         decor.setTag(key, null)
                         clearFlags(FLAG_SECURE)
                     }
@@ -66,15 +83,37 @@ private fun Window.releaseAfterReplacement(decor: View, owner: Any) {
     decor.invalidate()
 }
 
-@RequiresApi(35)
-private fun SurfaceControl.TransactionStats.confirmsPresentation(requestedAt: Long): Boolean =
-    try {
-        presentFence.use { fence ->
-            // A wait on an invalid fence can succeed. Never block the UI or trust a
-            // pending, failed or older presentation.
-            fence.isValid && fence.await(Duration.ZERO) &&
-                latchTimeNanos >= requestedAt && fence.signalTime in latchTimeNanos..System.nanoTime()
-        }
+internal inline fun ownsVisibleSurface(
+    owner: Any,
+    currentOwner: Any?,
+    root: Any,
+    attachedRoot: () -> Any?,
+    canDraw: () -> Boolean,
+): Boolean = currentOwner === owner && attachedRoot() === root && canDraw()
+
+internal inline fun <F : AutoCloseable> releaseIfConfirmed(
+    accepted: Boolean,
+    stillOwned: () -> Boolean,
+    presentFence: () -> F,
+    confirm: (F) -> Boolean,
+    release: () -> Unit,
+) {
+    if (!accepted || !stillOwned()) return
+    // Closing the fence can itself fail. Finish the entire check before releasing the window.
+    val confirmed = try {
+        presentFence().use { confirm(it) }
     } catch (_: RuntimeException) {
         false
     }
+    if (confirmed) release()
+}
+
+// Waiting on an invalid fence can succeed. Read each observation only after its prerequisites.
+internal inline fun confirmsPresentation(
+    requestedAt: Long,
+    valid: Boolean,
+    awaitNow: () -> Boolean,
+    latchTime: () -> Long,
+    signalTime: () -> Long,
+    now: () -> Long = System::nanoTime,
+): Boolean = valid && awaitNow() && latchTime() >= requestedAt && signalTime() in latchTime()..now()

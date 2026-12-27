@@ -22,17 +22,17 @@ class AuthenticationFlowTest {
             reachSignedOut()
             fill(scenario)
             click("Sign In")
-            await("Home") { selected("Home") }
-            if (Build.VERSION.SDK_INT < 35) {
-                assertTrue(scenario.isSecure())
-            } else {
-                await("Confirmed replacement released capture protection on Home") { !scenario.isSecure() }
+            await("Home without the public sign-in form") {
+                selected("Home") && !visible("Demo mode") && !visible("Sign In")
             }
+            // Home selection cannot establish presentation. Even on API 35+ a fence may be unavailable.
+            if (Build.VERSION.SDK_INT < 35) assertTrue(scenario.isSecure())
             click("Profile")
             await("Profile") { selected("Profile") }
             if (Build.VERSION.SDK_INT < 35) assertTrue(scenario.isSecure())
             scenario.recreate()
             await("Retained Profile") { selected("Profile") }
+            // This is a new window that never hosted Sign In.
             assertFalse(scenario.isSecure())
             pressBack()
             await("Home after Back") { selected("Home") }
