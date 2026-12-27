@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertIsFocused
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -28,8 +29,11 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.lifecycle.Lifecycle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthRepository
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
+import org.junit.After
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -39,7 +43,45 @@ import org.junit.runner.RunWith
 class AuthProtectionTest {
     @get:Rule
     val compose = createAndroidComposeRule<ComponentActivity>()
-    private val auth = SignInViewModel(DemoAuthRepository())
+    private var now = 0L
+    private val auth = SignInViewModel(DemoAuthRepository()) { now }
+
+    @After
+    fun endSession() {
+        compose.runOnUiThread { auth.revoke() }
+    }
+
+    @Test
+    fun lockProtectsAFreshWindowAndRestorationAndLogoutKeepCredentialsCovered() {
+        val host = compose.activity
+        // Start with a window that never showed Sign In. A retained secure flag cannot mask a missing lock request.
+        compose.runOnUiThread { auth.submit(DemoAuthFixture.email, DemoAuthFixture.password) }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { VaultroidApp(auth) }
+        compose.onNodeWithText("Profile").assertExists()
+        compose.runOnIdle {
+            assertFalse(host.window.attributes.flags and FLAG_SECURE != 0)
+            auth.background()
+            now = 30_000L
+            auth.foreground()
+        }
+        compose.onNodeWithText("timed out while you were away", substring = true).assertExists()
+        assertSecure(host)
+        fill()
+        reveal()
+        assertSecure(host)
+        restoration.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Session locked").assertExists()
+        compose.onNodeWithContentDescription("Show password").assertExists()
+        for (tag in listOf("auth_identifier", "auth_password")) {
+            val editor = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            assertTrue(editor.config[SemanticsProperties.InputText].text.isEmpty())
+        }
+        assertSecure(host)
+        compose.onNodeWithTag("auth_logout").performScrollTo().performClick()
+        compose.onNodeWithText("Beyond Banking.").assertExists()
+        assertSecure(host)
+    }
 
     @Test
     fun protectionCoversEmptyFormPasteRevealClearAndFill() {

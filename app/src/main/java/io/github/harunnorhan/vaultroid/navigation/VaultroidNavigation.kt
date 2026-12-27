@@ -28,6 +28,10 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -41,6 +45,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import io.github.harunnorhan.vaultroid.R
+import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidButton
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavItem
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationBar
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationRail
@@ -140,7 +145,13 @@ internal fun PublicShell(
 }
 
 @Composable
-internal fun ProtectedShell(navController: NavHostController, modifier: Modifier = Modifier) {
+internal fun ProtectedShell(
+    navController: NavHostController,
+    onInteraction: () -> Boolean,
+    onLogout: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val currentLogout by rememberUpdatedState(onLogout)
     val entry by navController.currentBackStackEntryAsState()
     val selected = topLevelDestinations.indexOfFirst {
         entry?.destination?.hasRoute(it.route::class) == true
@@ -152,7 +163,7 @@ internal fun ProtectedShell(navController: NavHostController, modifier: Modifier
         }
     }
     val select: (Int) -> Unit = { index ->
-        if (index != selected) {
+        if (onInteraction() && index != selected) {
             navController.navigate(topLevelDestinations[index].route) {
                 popUpTo(navController.graph.findStartDestination().id) { saveState = true }
                 launchSingleTop = true
@@ -161,7 +172,11 @@ internal fun ProtectedShell(navController: NavHostController, modifier: Modifier
         }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    BoxWithConstraints(
+        modifier.fillMaxSize().onPreviewKeyEvent { event ->
+            event.type == KeyEventType.KeyDown && !event.nativeKeyEvent.isSystem && !onInteraction()
+        },
+    ) {
         val compact = vaultroidWidth(maxWidth) == VaultroidWidth.Compact
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
@@ -182,7 +197,7 @@ internal fun ProtectedShell(navController: NavHostController, modifier: Modifier
                 ) {
                     topLevelDestinations.forEach { destination ->
                         composable(route = destination.route::class) {
-                            ShellPlaceholder(destination.label)
+                            ShellDestination(destination, currentLogout)
                         }
                     }
                 }
@@ -192,18 +207,26 @@ internal fun ProtectedShell(navController: NavHostController, modifier: Modifier
 }
 
 @Composable
-private fun ShellPlaceholder(@StringRes title: Int) {
+private fun ShellDestination(destination: TopLevelDestination, onLogout: () -> Unit) {
     Column(
         modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(VaultroidSpacing.D24),
         verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D16, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
-            text = stringResource(title),
+            text = stringResource(destination.label),
             modifier = Modifier.semantics { heading() },
             style = MaterialTheme.typography.headlineSmall,
             textAlign = TextAlign.Center,
         )
-        Text(stringResource(R.string.destination_placeholder), textAlign = TextAlign.Center)
+        if (destination.route == Profile) {
+            VaultroidButton(
+                text = stringResource(R.string.profile_logout),
+                onClick = onLogout,
+                modifier = Modifier.testTag("profile_logout"),
+            )
+        } else {
+            Text(stringResource(R.string.destination_placeholder), textAlign = TextAlign.Center)
+        }
     }
 }

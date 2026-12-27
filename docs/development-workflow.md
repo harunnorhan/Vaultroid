@@ -10,7 +10,9 @@ Startup uses Preferences DataStore 1.3.0 to resolve onboarding before first draw
 
 `:core:domain` defines authentication models, input validation, and the repository contract. `:core:data` implements the stateless offline Demo repository. The app binds the repository through Hilt. When the user chooses **Use demo details**, an app callback supplies the sample from `DemoAuthFixture`. The authentication feature depends on domain and the design system, with no dependency on data or onboarding.
 
-The activity-scoped `SignInViewModel` creates an in-memory session only after the repository accepts the submitted details. Configuration changes retain the live session. Process death or a permanent activity finish ends it. Each grant starts a new protected navigation stack. The app discards the public stack on success and the protected stack on revocation. Keep raw inputs out of saved state, logs, test reports, and recordings. Check process death separately from activity recreation.
+The activity-scoped `SignInViewModel` creates an in-memory session only after the repository accepts the submitted details. The earlier of five minutes without interaction and 30 seconds after a genuine activity stop locks the session. Configuration changes retain the session and deadlines. The host checks elapsed realtime before allowing access on return.
+
+Locking drops the protected stack and retains only the expected Demo identity and lock reason. Unlock requires a matching repository result. Each grant starts a new protected Home stack. Logout, process death or a permanent activity finish ends the session. Keep raw inputs out of saved state, logs, test reports and recordings. Check process death separately from activity recreation.
 
 The `:core:model` and shared DataStore modules remain deferred. Future integrations include Retrofit, OkHttp, Kotlinx Serialization for data payloads, Room, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt. Banking features, persistent sessions, and separate Demo and Sandbox variants are planned. Demo sign-in runs entirely locally. OBP Sandbox authentication remains unimplemented.
 

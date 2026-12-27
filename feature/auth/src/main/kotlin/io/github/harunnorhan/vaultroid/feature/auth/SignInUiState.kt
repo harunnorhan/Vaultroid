@@ -9,11 +9,19 @@ class DemoSession internal constructor(val identity: DemoIdentity) {
     val generation: String = UUID.randomUUID().toString()
 }
 
+enum class LockReason { Inactivity, Background }
+
+sealed interface SessionState {
+    data object SignedOut : SessionState
+    class Authenticated internal constructor(val session: DemoSession) : SessionState
+    class Locked internal constructor(internal val identity: DemoIdentity, val reason: LockReason) : SessionState
+}
+
 data class SignInUiState(
     val identifierError: SignInValidator.IdentifierError? = null,
     val passwordMissing: Boolean = false,
     val invalidCredentials: Boolean = false,
     val isSubmitting: Boolean = false,
     val resetCount: Long = 0L,
-    val session: DemoSession? = null,
+    val session: SessionState = SessionState.SignedOut,
 )

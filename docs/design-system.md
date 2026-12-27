@@ -31,9 +31,13 @@ The identifier accepts an email or phone number. The password starts masked and 
 
 The primary **Sign In** button uses `VaultroidIcons.Forward`. **Create Account**, **Forgot Password**, and the fingerprint and face controls are disabled with an explanation. The face tile uses the kit's generic `Scan` icon with an explicit accessible label.
 
+### Locked session
+
+The locked screen reuses the scrollable Demo form. A **Session locked** heading announces the change, and a short message explains whether inactivity or time in the background triggered it. Keep the fields initially empty. **Use demo details** fills them without submitting. **Unlock** checks the same Demo identity and opens Home. A failed attempt displays the generic error and allows retry. Keep **Log out** available even while verification is pending.
+
 ### Sign In privacy and accessibility
 
-- Sign In requests `FLAG_SECURE` for the entire window, even with empty fields. On supported API 35+ devices, it releases only its own protection after Android confirms that the replacement screen reached the display. It preserves pre-existing protection.
+- Sign In and Unlock request `FLAG_SECURE` for the entire window, even with empty fields. On supported API 35+ devices, each form releases only its own protection after Android confirms that the replacement screen reached the display. It preserves pre-existing protection.
 - Without that confirmation, including on API 26–34, Home and later screens stay protected until the window is destroyed. This can limit screenshots and recordings after sign-in to avoid exposing the previous frame.
 - A revealed password hides again on window focus loss or pause. Submission clears the password. Stopping or leaving the form clears both fields and their undo history.
 - Both editors mask their text in Compose semantics diagnostics, even during password reveal. Length and selection remain available for editing. Redaction does not prevent a keyboard or an enabled accessibility service from observing input or character feedback. Use only simulated details.
@@ -42,7 +46,7 @@ The primary **Sign In** button uses `VaultroidIcons.Forward`. **Create Account**
 
 ## App navigation
 
-The app shell presents Home, Cards, Analytics, More, and Profile in that order. It switches from a bottom navigation bar below 600 dp to a navigation rail at 600 dp and wider. The app owns the destinations, localized labels, selection, and back-stack state. Successful Demo sign-in replaces the public stack with Home. Revoking access discards protected tabs and their saved state.
+The app shell presents Home, Cards, Analytics, More, and Profile in that order. It switches from a bottom navigation bar below 600 dp to a navigation rail at 600 dp and wider. The app owns the destinations, localized labels, selection, and back-stack state. Sign In and Unlock each open a fresh Home stack. Locking discards protected tabs and their saved state. **Log out** in Profile or on the lock screen returns immediately to Sign In.
 
 The bottom bar uses equal-width tabs when their labels fit at the current font scale. Otherwise it sizes tabs around their labels and scrolls horizontally if they still need more room. Each label stays on one line, and the selected tab stays visible when the layout changes.
 
@@ -91,7 +95,7 @@ Each value hashes the UTF-8 manifest of the matching files, sorted lexicographic
 
 - Open `VaultroidPreviews.kt` with the debug build variant selected in Android Studio. `VaultroidComponentsPreview` provides compact at 393 dp, compact at 320 dp with 2× font scale, and expanded at 960 dp. Use interactive mode for `VaultroidSheetPreview` to open and dismiss the sheet.
 - Open `OnboardingPreviews.kt` with the debug build variant selected to inspect each page and the short 200% text layout.
-- In Android Studio, use Layoutlib previews in the debug variant of `SignInPreviews.kt` for visual review of compact, 320 dp at 200% text, expanded, short landscape, field errors, authentication failure, loading, and password visibility. Inspect the running form directly on a phone or emulator. Keep capture protection enabled even if screenshots or recordings appear blank.
+- In Android Studio, use Layoutlib previews in the debug variant of `SignInPreviews.kt` for visual review of compact, 320 dp at 200% text, expanded, short landscape, field errors, authentication failure, loading, locked state and password visibility. Inspect the running forms directly on a phone or emulator. Keep capture protection enabled even if screenshots or recordings appear blank.
 - Run `./gradlew :core:designsystem:testDebugUnitTest` to check width breakpoints and the contrast of theme colors. Run `./gradlew :qualityCheck` for Android debug assembly, lint, unit tests, and the JVM module builds and tests.
 - Run `./gradlew :app:connectedDebugAndroidTest` with the intended test device connected. The suite exercises onboarding paging and persistence, signed-out startup, Demo sign-in, typed navigation and restoration, access isolation, adaptive navigation, semantics, compact layout at 2× font scale, and motion.
 - Verify spoken labels, identifier review and error announcements with TalkBack. Check hardware keyboard traversal and IME actions. With an autofill provider enabled, check that neither field offers autofill and that submission and exit produce no save prompt. Keep input values out of captures.

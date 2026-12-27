@@ -12,6 +12,12 @@
     <string name="auth_disclosure">Use simulated details only. Never enter real banking credentials.</string>
     <string name="auth_fill">Use demo details</string>
     <string name="auth_loading">Signing in…</string>
+    <string name="auth_session_locked">Session locked</string>
+    <string name="auth_timeout_inactivity">Your session timed out due to inactivity. Enter your demo details to continue.</string>
+    <string name="auth_timeout_background">Your session timed out while you were away. Enter your demo details to continue.</string>
+    <string name="auth_unlock">Unlock</string>
+    <string name="auth_unlocking">Unlocking…</string>
+    <string name="auth_logout">Log out</string>
     <string name="auth_or">or</string>
     <string name="auth_fingerprint">Fingerprint sign-in</string>
     <string name="auth_face">Face sign-in</string>

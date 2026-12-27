@@ -24,6 +24,7 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -42,6 +43,7 @@ import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.navigation.ProtectedShell
 import kotlin.math.floor
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -51,10 +53,16 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class AppNavigationTest {
-    private val auth = SignInViewModel(DemoAuthRepository())
+    private var now = 0L
+    private val auth = SignInViewModel(DemoAuthRepository()) { now }
 
     @get:Rule
     val compose = createComposeRule()
+
+    @After
+    fun endSession() {
+        compose.runOnUiThread { auth.revoke() }
+    }
 
     @Test
     fun allTabsAreReachableAndLabeledAt320DpWithDoubleText() {
@@ -141,7 +149,7 @@ class AppNavigationTest {
         compose.setContent {
             val navController = rememberNavController()
             SideEffect { controller = navController }
-            VaultroidTheme { ProtectedShell(navController) }
+            VaultroidTheme { ProtectedShell(navController, onInteraction = { true }, onLogout = {}) }
         }
 
         select("Cards")
@@ -218,10 +226,76 @@ class AppNavigationTest {
         select("Profile")
         // The previously active host is still protected when its navigation state is saved.
         currentOwner = SignInViewModel(DemoAuthRepository())
+        try {
+            restoration.emulateSavedInstanceStateRestore()
+            assertSignedOut()
+            compose.runOnIdle { currentOwner.grantDemoAccess() }
+            assertDestination("Home")
+        } finally {
+            compose.runOnUiThread { currentOwner.revoke() }
+        }
+    }
+
+    @Test
+    fun expiredTabActionLocksAndUnlockCannotRestoreOldTabsOrAcceptStaleLogout() {
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { VaultroidApp(auth) }
+        select("Cards")
+        select("Profile")
+        val staleLogout = requireNotNull(
+            compose.onNodeWithTag("profile_logout").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+
+        // The deadline has passed, but no timer callback or lifecycle event has run.
+        compose.runOnIdle { now = 300_000L }
+        select("Analytics")
+        assertLocked()
         restoration.emulateSavedInstanceStateRestore()
-        assertSignedOut()
-        compose.runOnIdle { currentOwner.grantDemoAccess() }
+        assertLocked()
+        val staleLockedLogout = requireNotNull(
+            compose.onNodeWithTag("auth_logout").fetchSemanticsNode().config[SemanticsActions.OnClick].action,
+        )
+        compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
+        compose.onNodeWithTag("auth_submit").performScrollTo().performClick()
         assertDestination("Home")
+        compose.runOnIdle { staleLogout() }
+        compose.runOnIdle { staleLockedLogout() }
+        assertDestination("Home")
+        select("More")
+        pressBack()
+        assertDestination("Home")
+    }
+
+    @Test
+    fun restoredProtectedStackCannotOverrideALockedOwnerOrSurviveLogout() {
+        var currentOwner = auth
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        val restoration = StateRestorationTester(compose)
+        restoration.setContent { VaultroidApp(currentOwner) }
+        select("Profile")
+
+        // Restore the previously protected bundle against an owner already locked on return.
+        val locked = SignInViewModel(DemoAuthRepository()) { now }
+        compose.runOnIdle {
+            locked.grantDemoAccess()
+            locked.background()
+            now = 30_000L
+            locked.foreground()
+            currentOwner = locked
+        }
+        try {
+            restoration.emulateSavedInstanceStateRestore()
+            assertLocked()
+            compose.onNodeWithTag("auth_logout").performScrollTo().performClick()
+            assertSignedOut()
+            restoration.emulateSavedInstanceStateRestore()
+            assertSignedOut()
+            compose.runOnIdle { locked.grantDemoAccess() }
+            assertDestination("Home")
+        } finally {
+            compose.runOnUiThread { locked.revoke() }
+        }
     }
 
     @Test
@@ -263,6 +337,12 @@ class AppNavigationTest {
         destinations.forEach { navigationItem(it).assertDoesNotExist() }
     }
 
+    private fun assertLocked() {
+        compose.onNodeWithText("Session locked").assertExists()
+        compose.onNodeWithTag("profile_logout").assertDoesNotExist()
+        destinations.forEach { compose.onNodeWithText(it).assertDoesNotExist() }
+    }
+
     private fun assertNavigationItemFits(name: String, singleLine: Boolean = false) {
         navigationItem(name)
             .assertIsDisplayed()
@@ -296,6 +376,11 @@ class AppNavigationMotionTest {
     val compose = createComposeRule(effectContext = object : MotionDurationScale {
         override val scaleFactor = 0f
     })
+
+    @After
+    fun endSession() {
+        compose.runOnUiThread { auth.revoke() }
+    }
 
     @Test
     fun zeroMotionScaleFinishesTheTabTransitionWithoutTheNormalFade() {

@@ -4,6 +4,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.autofill.FillableData
 import androidx.compose.ui.autofill.createFromText
 import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.ExperimentalTestApi
@@ -11,6 +12,7 @@ import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -32,10 +34,15 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthRepository
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
+import io.github.harunnorhan.vaultroid.core.domain.auth.AuthRepository
+import io.github.harunnorhan.vaultroid.core.domain.auth.AuthResult
+import io.github.harunnorhan.vaultroid.core.domain.auth.DemoIdentity
 import io.github.harunnorhan.vaultroid.feature.auth.SignInScreen
 import io.github.harunnorhan.vaultroid.feature.auth.SignInUiState
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.startup.StartupState
+import kotlinx.coroutines.CompletableDeferred
+import org.junit.After
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -45,7 +52,92 @@ import org.junit.runner.RunWith
 class SignInScreenTest {
     @get:Rule
     val compose = createComposeRule()
-    private val auth = SignInViewModel(DemoAuthRepository())
+    private var now = 0L
+    private var auth = SignInViewModel(DemoAuthRepository()) { now }
+
+    @After
+    fun endSession() {
+        compose.runOnUiThread { auth.revoke() }
+    }
+
+    @Test
+    fun lockedFormAnnouncesTimeoutAndAllowsRetryAtDoubleTextInAShortWindow() {
+        lockAfterInactivity()
+        compose.setContent {
+            TestViewport(320.dp, 320.dp) { VaultroidApp(auth) }
+        }
+        val announcement = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
+        compose.onNodeWithText("Session locked").performScrollTo().assertIsDisplayed()
+            .assert(SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assert(announcement)
+        compose.onNodeWithText("timed out due to inactivity", substring = true).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("Sign In").assertDoesNotExist()
+        listOf("auth_identifier", "auth_password", "auth_fill_demo", "auth_submit", "auth_logout").forEach {
+            compose.onNodeWithTag(it).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        }
+        compose.onNodeWithText("Log out").assertExists()
+        compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
+        compose.onNodeWithTag("auth_password").performScrollTo().performTextReplacement("incorrect")
+        compose.onNodeWithText("Unlock").performScrollTo().performClick()
+        compose.onNodeWithText("Incorrect demo details. Try again.").performScrollTo().assertIsDisplayed()
+            .assert(announcement)
+        compose.onNodeWithText("Session locked").assertExists()
+        compose.onNodeWithText("Home").assertDoesNotExist()
+        val password = compose.onNodeWithTag("auth_password").fetchSemanticsNode()
+        assertTrue(password.config[SemanticsProperties.InputText].text.isEmpty())
+        compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
+        compose.onNodeWithText("Unlock").performScrollTo().performClick()
+        compose.onNodeWithText("Session locked").assertDoesNotExist()
+        compose.onNodeWithText("Profile").assertExists()
+    }
+
+    @Test
+    fun differentIdentityCannotUnlockAndPendingRetryCanBeLoggedOut() {
+        val original = AuthResult.Success(DemoIdentity("original-subject"))
+        var response: CompletableDeferred<AuthResult>? = null
+        val repository = object : AuthRepository {
+            override suspend fun signIn(identifier: String, password: String) = response?.await() ?: original
+        }
+        auth = SignInViewModel(repository) { now }
+        lockAfterInactivity()
+        compose.setContent { VaultroidApp(auth) }
+        fun startUnlock(): CompletableDeferred<AuthResult> {
+            val pending = CompletableDeferred<AuthResult>()
+            compose.runOnIdle { response = pending }
+            compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
+            compose.onNodeWithTag("auth_submit").performScrollTo().performClick()
+            return pending
+        }
+        val mismatch = startUnlock()
+        compose.onNodeWithTag("auth_submit").assertIsNotEnabled()
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Unlocking…"))
+        listOf("auth_identifier", "auth_password", "auth_fill_demo").forEach {
+            compose.onNodeWithTag(it).assertIsNotEnabled()
+        }
+        compose.runOnIdle { mismatch.complete(AuthResult.Success(DemoIdentity("different-subject"))) }
+        compose.onNodeWithText("Incorrect demo details. Try again.").assertExists()
+        compose.onNodeWithText("Session locked").assertExists()
+        compose.onNodeWithText("Home").assertDoesNotExist()
+
+        val retry = startUnlock()
+        compose.onNodeWithTag("auth_logout").performScrollTo().assertIsEnabled().performClick()
+        compose.runOnIdle { retry.complete(original) }
+        compose.onNodeWithText("Session locked").assertDoesNotExist()
+        compose.onNodeWithText("Beyond Banking.").assertExists()
+        compose.onNodeWithText("Home").assertDoesNotExist()
+        for (tag in listOf("auth_identifier", "auth_password")) {
+            val editor = compose.onNodeWithTag(tag).fetchSemanticsNode()
+            assertTrue(editor.config[SemanticsProperties.InputText].text.isEmpty())
+        }
+    }
+
+    private fun lockAfterInactivity() {
+        compose.runOnUiThread {
+            auth.submit(DemoAuthFixture.email, DemoAuthFixture.password)
+            now = 300_000L
+            auth.checkExpiry()
+        }
+    }
 
     @Test
     fun fillingIsNotAGrantAndInvalidInputCannotOpenTheShell() {
@@ -213,6 +305,7 @@ class SignInScreenTest {
                     onInputChanged = {},
                     onAbandon = {},
                     fillDemo = { error("Unexpected fill") },
+                    onLogout = { error("Unexpected logout") },
                 )
             }
         }
