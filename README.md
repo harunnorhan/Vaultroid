@@ -23,6 +23,16 @@ Sign In and Unlock request screen capture protection for the entire window. On A
 
 Both forms exclude their fields from Android Autofill. Your keyboard and enabled accessibility services may still observe input. To check an email or phone number with TalkBack, focus the field and choose **TalkBack menu → Actions → Review identifier characters**. See [Sign In privacy and accessibility](docs/design-system.md#sign-in-privacy-and-accessibility) for details.
 
+### Offline banking data
+
+The first authorized banking read for the Demo profile initializes four fictional accounts and nine transactions in one Room transaction. The repositories expose account snapshots and bounded transaction histories. Banking screens are still planned. Reopening the database preserves existing balances and transactions.
+
+Room stores only synthetic banking data in `noBackupFilesDir/vaultroid.db` with its SQLite sidecars. Android excludes this directory from backup and device transfer. Session grants and authentication inputs stay in memory. Locking cancels banking access and retains fixtures. Unlock requires new observations. Process death ends access even when the database survives.
+
+Logout revokes access immediately and schedules deletion of that Demo owner's partition once its last retained consumer releases it. The next authorized read completes any pending deletion before reseeding. A failed deletion blocks that read. A later request can retry. If the process ends during cleanup, synthetic fixtures can remain until a future logout.
+
+The [exported schema](core/database/schemas/io.github.harunnorhan.vaultroid.core.database.VaultroidDatabase/1.json) records version 1. Future versions require explicit, tested migrations. Destructive fallback is disabled.
+
 ### Modules
 
 | Module | Responsibility |
@@ -30,8 +40,9 @@ Both forms exclude their fields from Android Autofill. Your keyboard and enabled
 | `:app` | Startup, onboarding storage, Hilt bindings, navigation, adaptive shell, and instrumentation tests |
 | `:feature:onboarding` | Three-page introduction |
 | `:feature:auth` | Sign In, Unlock, validation feedback and the activity-scoped Demo session |
-| `:core:domain` | Pure Kotlin authentication contract, result types, and input validation |
-| `:core:data` | Stateless Kotlin Demo repository and the single synthetic account fixture |
+| `:core:domain` | Pure Kotlin authentication and banking contracts, financial models and input validation |
+| `:core:data` | Stateless Kotlin Demo authentication repository and sign-in fixture |
+| `:core:database` | Room storage, synthetic banking fixtures and session-guarded account and transaction repositories |
 | `:core:designsystem` | Dark Material 3 theme, local Inter fonts, tokens, assets, and [shared components](docs/design-system.md) |
 
 ### Android stack
@@ -40,6 +51,7 @@ Both forms exclude their fields from Android Autofill. Your keyboard and enabled
 - AndroidX Core SplashScreen 1.2.0
 - Preferences DataStore 1.3.0 for first-launch completion
 - Hilt 2.61 with [KSP 2.3.16](docs/development-workflow.md#ksp-incremental-builds) in `:app` and `:feature:auth`
+- Room 2.8.5 with KSP 2.3.16 in `:core:database`
 - Gradle Wrapper 9.6.0 and Android Gradle Plugin 9.5.3
 - Minimum Android API 26, with compile and target SDK 37
 
@@ -47,7 +59,7 @@ Both forms exclude their fields from Android Autofill. Your keyboard and enabled
 
 A separate `:core:model` module is deferred until features need shared models. Planned banking features include account and balance views, transaction history, and simulated transfers.
 
-- **Demo** will extend the offline sign-in experience with synthetic banking data.
+- **Demo** will display the local synthetic accounts and transaction histories.
 - **OBP Sandbox** will require explicit sandbox configuration. Configuration or connectivity problems must surface to the user without falling back to Demo.
 
 ## Build and test
@@ -60,6 +72,7 @@ Install Android SDK Platform 37.0 and Build Tools 36.0.0 through Android Studio.
 ./gradlew --no-build-cache -Pandroid.onlyEnableUnitTestForTheTestedBuildType=false \
   :core:domain:build :core:data:build \
   :app:assembleRelease :app:lintRelease :app:testReleaseUnitTest \
+  :core:database:assembleRelease :core:database:lintRelease :core:database:testReleaseUnitTest \
   :core:designsystem:assembleRelease :core:designsystem:lintRelease :core:designsystem:testReleaseUnitTest \
   :feature:auth:assembleRelease :feature:auth:lintRelease :feature:auth:testReleaseUnitTest \
   :feature:onboarding:assembleRelease :feature:onboarding:lintRelease :feature:onboarding:testReleaseUnitTest
@@ -71,12 +84,22 @@ The first command checks the pure JVM modules independently. Both the debug qual
 ./gradlew :app:connectedDebugAndroidTest
 ```
 
+Run the database integration tests on an isolated API 37 emulator with `./gradlew :core:database:connectedDebugAndroidTest`. The app's `BankingSessionTest` covers Hilt wiring and guarded reads. To verify process death separately from recreation, keep the same debug and test APKs installed and run each probe in a new instrumentation process. Verify distinct app processes and preserve the database between invocations.
+
+```bash
+runner=io.github.harunnorhan.vaultroid.test/androidx.test.runner.AndroidJUnitRunner
+suite=io.github.harunnorhan.vaultroid.BankingSessionTest
+adb shell am instrument -w -e bankingProbe true -e waitForActivitiesToComplete false \
+  -e class "$suite#authenticatedReadsSeedOfflineFixtures" "$runner"
+adb shell am instrument -w -e bankingProbe true -e class "$suite#freshProcessRequiresAuthentication" "$runner"
+```
+
 The [Android baseline validation](docs/android-baseline-validation.md) records the original single-module checks. See the [design system guide](docs/design-system.md#local-verification) for preview and manual device checks.
 
 ## Android CI
 
-[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all four Android modules, plus both JVM builds and their tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
+[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all five Android modules, plus both JVM builds and their tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
 
-Run [Android Release and Instrumentation](.github/workflows/android-verification.yml) manually in GitHub Actions to assemble, lint, and unit-test the four Android release variants and check both JVM modules. The workflow verifies the unsigned app APK and R8 mapping and runs app debug instrumentation on an API 37 emulator.
+The manual [Android Release and Instrumentation](.github/workflows/android-verification.yml) workflow checks the app, design system, both features and both JVM modules. It verifies the unsigned app APK and R8 mapping and runs app debug instrumentation on an API 37 emulator. Run the database module's release and instrumentation checks locally as shown above.
 
 See the [development workflow](docs/development-workflow.md) and [security policy](SECURITY.md).

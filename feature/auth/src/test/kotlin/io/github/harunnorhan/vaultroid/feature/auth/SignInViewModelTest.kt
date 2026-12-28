@@ -1,6 +1,10 @@
 package io.github.harunnorhan.vaultroid.feature.auth
 
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import io.github.harunnorhan.vaultroid.core.domain.auth.AuthRepository
 import io.github.harunnorhan.vaultroid.core.domain.auth.AuthResult
 import io.github.harunnorhan.vaultroid.core.domain.auth.DemoIdentity
@@ -11,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.currentCoroutineContext
@@ -27,6 +32,8 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -38,6 +45,9 @@ class SignInViewModelTest {
     private val success = AuthResult.Success(identity)
     private val repository = FakeRepository { success }
     private val models = mutableListOf<SignInViewModel>()
+    private val grants = mutableListOf<DemoIdentity>()
+    private val releases = mutableListOf<Pair<DemoIdentity, Boolean>>()
+    private val reader = DemoSessionReader({ grants.add(it) }, { owner, logout -> releases.add(owner to logout) })
 
     @Before
     fun setUp() {
@@ -188,6 +198,86 @@ class SignInViewModelTest {
         val second = model.session()
         assertEquals(first.identity, second.identity)
         assertNotEquals(first.generation, second.generation)
+    }
+
+    @Test
+    fun bankingChecksEnforceElapsedDeadlinesWithoutExtendingTheSession() = runTest {
+        var elapsed = 0L
+        assertNull(reader.capture())
+        val model = SignInViewModel(repository, reader) { elapsed }.also(models::add)
+        assertNull(reader.capture())
+        model.submitSample()
+        runCurrent()
+        val first = model.session()
+        assertSame(first, reader.capture())
+        val invalidation = async { reader.awaitInvalidation(first) }
+        elapsed = 299_999
+        assertTrue(reader.isCurrent(first))
+        assertFalse(invalidation.isCompleted)
+        elapsed++
+        assertFalse(reader.isCurrent(first))
+        invalidation.await()
+        assertEquals(LockReason.Inactivity, model.lockedState().reason)
+        assertNull(reader.capture())
+        assertTrue(releases.isEmpty())
+
+        model.submitSample()
+        runCurrent()
+        val unlocked = model.session()
+        assertNotSame(first, unlocked)
+        assertFalse(reader.isCurrent(first))
+        assertTrue(reader.isCurrent(unlocked))
+        reader.awaitInvalidation(first)
+        assertEquals(listOf(identity), grants)
+        model.background()
+        elapsed += 30_000
+        assertFalse(reader.isCurrent(unlocked))
+        assertEquals(LockReason.Background, model.lockedState().reason)
+        model.revoke()
+        model.revoke()
+        assertEquals(listOf(identity to true), releases)
+    }
+
+    @Test
+    fun logoutInvalidatesOldReadersEvenWhenTheSameIdentitySignsInAgain() = runTest {
+        val model = SignInViewModel(repository, reader) { testScheduler.currentTime }.also(models::add)
+        repository.respond = { AuthResult.InvalidCredentials }
+        model.submitSample()
+        runCurrent()
+        assertNull(reader.capture())
+        assertTrue(grants.isEmpty())
+        repository.respond = { success }
+        model.submitSample()
+        runCurrent()
+        val original = model.session()
+        model.revoke()
+        model.submitSample()
+        runCurrent()
+        reader.awaitInvalidation(original)
+        assertFalse(reader.isCurrent(original))
+        assertTrue(reader.isCurrent(model.session()))
+        assertEquals(listOf(identity, identity), grants)
+        assertEquals(listOf(identity to true), releases)
+    }
+
+    @Test
+    fun permanentFinishDetachesTheSourceAndReleasesWithoutLogout() = runTest {
+        val store = ViewModelStore()
+        val factory = viewModelFactory {
+            initializer { SignInViewModel(repository, reader) { testScheduler.currentTime } }
+        }
+        val model = ViewModelProvider.create(store, factory)[SignInViewModel::class]
+        model.submitSample()
+        runCurrent()
+        val original = model.session()
+        val invalidation = async { reader.awaitInvalidation(original) }
+        runCurrent()
+        assertFalse(invalidation.isCompleted)
+        store.clear()
+        invalidation.await()
+        assertNull(reader.capture())
+        assertFalse(reader.isCurrent(original))
+        assertEquals(listOf(identity to false), releases)
     }
 
     @Test
