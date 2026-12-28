@@ -64,7 +64,7 @@ class SignInScreenTest {
     fun lockedFormAnnouncesTimeoutAndAllowsRetryAtDoubleTextInAShortWindow() {
         lockAfterInactivity()
         compose.setContent {
-            TestViewport(320.dp, 320.dp) { VaultroidApp(auth) }
+            TestViewport(320.dp, 320.dp) { VaultroidApp(auth, testHomeContent) }
         }
         val announcement = SemanticsMatcher.expectValue(SemanticsProperties.LiveRegion, LiveRegionMode.Polite)
         compose.onNodeWithText("Session locked").performScrollTo().assertIsDisplayed()
@@ -100,7 +100,7 @@ class SignInScreenTest {
         }
         auth = SignInViewModel(repository) { now }
         lockAfterInactivity()
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         fun startUnlock(): CompletableDeferred<AuthResult> {
             val pending = CompletableDeferred<AuthResult>()
             compose.runOnIdle { response = pending }
@@ -141,7 +141,7 @@ class SignInScreenTest {
 
     @Test
     fun fillingIsNotAGrantAndInvalidInputCannotOpenTheShell() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
         compose.onNodeWithText("Home").assertDoesNotExist()
         compose.onNodeWithTag("auth_password").performScrollTo().performTextReplacement("incorrect")
@@ -158,7 +158,7 @@ class SignInScreenTest {
     @Test
     fun unavailableActionsAreDisabledAndAllInteractiveTargetsFitAtDoubleText() {
         compose.setContent {
-            TestViewport(320.dp, 320.dp) { VaultroidApp(auth) }
+            TestViewport(320.dp, 320.dp) { VaultroidApp(auth, testHomeContent) }
         }
         listOf("auth_fill_demo", "auth_identifier", "auth_password", "auth_submit").forEach {
             compose.onNodeWithTag(it).performScrollTo().assertIsDisplayed()
@@ -179,7 +179,7 @@ class SignInScreenTest {
 
     @Test
     fun passwordToggleRetainsPasswordSemanticsAndNeverExposesTextToDiagnostics() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
         for (label in listOf("Show password", "Hide password")) {
             compose.onNodeWithContentDescription(label).performScrollTo().performClick()
@@ -203,7 +203,7 @@ class SignInScreenTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun identifierReviewFollowsEditingWithoutPublishingTheIdentifierOrReviewingPasswords() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         val identifier = compose.onNodeWithTag("auth_identifier")
         identifier.performScrollTo().performClick().performTextReplacement("ab3")
         val last = compose.onNodeWithContentDescription("After character 3, DIGIT THREE")
@@ -240,7 +240,7 @@ class SignInScreenTest {
 
     @Test
     fun neitherCredentialAcceptsPlatformAutofill() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         val fill = requireNotNull(FillableData.createFromText("unrequested"))
         for (tag in listOf("auth_identifier", "auth_password")) {
             val field = compose.onNodeWithTag(tag)
@@ -251,7 +251,7 @@ class SignInScreenTest {
 
     @Test
     fun imeNextMovesToPasswordAndDoneValidatesBeforeSubmission() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         val identifier = compose.onNodeWithTag("auth_identifier")
         identifier.performScrollTo().performClick()
         identifier.performTextReplacement("invalid")
@@ -265,7 +265,7 @@ class SignInScreenTest {
     @Test
     fun savedInstanceStateRestoresNeitherCredentialsNorVisibility() {
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(auth) }
+        restoration.setContent { VaultroidApp(auth, testHomeContent) }
         compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Show password").performScrollTo().performClick()
         restoration.emulateSavedInstanceStateRestore()
@@ -278,7 +278,7 @@ class SignInScreenTest {
     @Test
     @OptIn(ExperimentalTestApi::class)
     fun abandoningCredentialsClearsBothUndoStacksAndRemasksThePassword() {
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         compose.onNodeWithTag("auth_fill_demo").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Show password").performScrollTo().performClick()
         compose.runOnIdle { auth.abandon() }
@@ -318,7 +318,7 @@ class SignInScreenTest {
     fun pendingStartupRecoveryAndOnboardingTakePriorityEvenWithALiveGrant() {
         val startup = mutableStateOf<StartupState>(StartupState.Loading)
         compose.runOnUiThread { auth.submit(DemoAuthFixture.email, DemoAuthFixture.password) }
-        compose.setContent { VaultroidApp(auth, startupState = startup.value) }
+        compose.setContent { VaultroidApp(auth, testHomeContent, startupState = startup.value) }
         compose.onNodeWithText("Home").assertDoesNotExist()
         compose.runOnIdle { startup.value = StartupState.ReadError() }
         compose.onNodeWithText("Retry").assertIsDisplayed()

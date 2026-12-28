@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -149,9 +150,11 @@ internal fun ProtectedShell(
     navController: NavHostController,
     onInteraction: () -> Boolean,
     onLogout: () -> Unit,
+    homeContent: @Composable (NavBackStackEntry, VaultroidWidth) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentLogout by rememberUpdatedState(onLogout)
+    val currentHome by rememberUpdatedState(homeContent)
     val entry by navController.currentBackStackEntryAsState()
     val selected = topLevelDestinations.indexOfFirst {
         entry?.destination?.hasRoute(it.route::class) == true
@@ -177,7 +180,8 @@ internal fun ProtectedShell(
             event.type == KeyEventType.KeyDown && !event.nativeKeyEvent.isSystem && !onInteraction()
         },
     ) {
-        val compact = vaultroidWidth(maxWidth) == VaultroidWidth.Compact
+        val width by rememberUpdatedState(vaultroidWidth(maxWidth))
+        val compact = width == VaultroidWidth.Compact
         Scaffold(
             contentWindowInsets = WindowInsets.safeDrawing,
             bottomBar = {
@@ -196,8 +200,12 @@ internal fun ProtectedShell(
                     exitTransition = { fadeOut(tween(VaultroidMotion.Transition)) },
                 ) {
                     topLevelDestinations.forEach { destination ->
-                        composable(route = destination.route::class) {
-                            ShellDestination(destination, currentLogout)
+                        composable(route = destination.route::class) { backStackEntry ->
+                            if (destination.route == Home) {
+                                currentHome(backStackEntry, width)
+                            } else {
+                                ShellDestination(destination, currentLogout)
+                            }
                         }
                     }
                 }

@@ -21,6 +21,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -33,12 +34,14 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.rememberNavController
 import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthRepository
+import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
 import io.github.harunnorhan.vaultroid.navigation.ProtectedShell
@@ -46,6 +49,7 @@ import kotlin.math.floor
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -68,7 +72,7 @@ class AppNavigationTest {
     fun allTabsAreReachableAndLabeledAt320DpWithDoubleText() {
         compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(320.dp, 300.dp) { VaultroidApp(auth) }
+            TestViewport(320.dp, 300.dp) { VaultroidApp(auth, testHomeContent) }
         }
 
         compose.onNode(horizontalScroll).assertExists()
@@ -88,11 +92,11 @@ class AppNavigationTest {
     fun allTabsFitWithoutScrollingAt320DpWithNormalText() {
         compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(320.dp, 300.dp, fontScale = 1f) { VaultroidApp(auth) }
+            TestViewport(320.dp, 300.dp, fontScale = 1f) { VaultroidApp(auth, testHomeContent) }
         }
 
         compose.onNode(horizontalScroll).assertDoesNotExist()
-        val labels = compose.onAllNodes(hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected))
+        val labels = compose.onAllNodes(tab)
             .fetchSemanticsNodes()
             .flatMap { node -> node.config[SemanticsProperties.Text].map { it.text } }
         assertEquals(destinations, labels)
@@ -104,7 +108,7 @@ class AppNavigationTest {
         val width = mutableStateOf(592.dp)
         compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(width.value, 400.dp) { VaultroidApp(auth) }
+            TestViewport(width.value, 400.dp) { VaultroidApp(auth, testHomeContent) }
         }
         compose.onNode(horizontalScroll).assertDoesNotExist()
         select("Profile")
@@ -120,7 +124,7 @@ class AppNavigationTest {
     fun allRailItemsRemainReachableAt600DpWithShortHeightAndDoubleText() {
         compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(600.dp, 248.dp) { VaultroidApp(auth) }
+            TestViewport(600.dp, 248.dp) { VaultroidApp(auth, testHomeContent) }
         }
 
         destinations.forEach { name ->
@@ -134,7 +138,7 @@ class AppNavigationTest {
     @Test
     fun tabReselectionDoesNotDuplicateTheBackStack() {
         compose.runOnUiThread { auth.grantDemoAccess() }
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
 
         select("Cards")
         select("Analytics")
@@ -149,7 +153,14 @@ class AppNavigationTest {
         compose.setContent {
             val navController = rememberNavController()
             SideEffect { controller = navController }
-            VaultroidTheme { ProtectedShell(navController, onInteraction = { true }, onLogout = {}) }
+            VaultroidTheme {
+                ProtectedShell(
+                    navController,
+                    onInteraction = { true },
+                    onLogout = {},
+                    homeContent = { _, width -> TestHomeContent(width) },
+                )
+            }
         }
 
         select("Cards")
@@ -176,7 +187,7 @@ class AppNavigationTest {
         val width = mutableStateOf(320.dp)
         compose.runOnUiThread { auth.grantDemoAccess() }
         compose.setContent {
-            TestViewport(width.value, 480.dp) { VaultroidApp(auth) }
+            TestViewport(width.value, 480.dp) { VaultroidApp(auth, testHomeContent) }
         }
 
         navigationItem("More").performScrollTo()
@@ -190,10 +201,48 @@ class AppNavigationTest {
     }
 
     @Test
+    fun homeKeepsItsEntryAndReceivesWindowWidthBeforeRailConsumption() {
+        val width = mutableStateOf(599.dp)
+        lateinit var homeEntry: NavBackStackEntry
+        lateinit var renderedWidth: VaultroidWidth
+        compose.runOnUiThread { auth.grantDemoAccess() }
+        compose.setContent {
+            TestViewport(width.value, 480.dp, fontScale = 1f) {
+                VaultroidApp(auth, homeContent = { entry, windowWidth, _, _ ->
+                    SideEffect {
+                        homeEntry = entry
+                        renderedWidth = windowWidth
+                    }
+                    TestHomeContent(windowWidth)
+                })
+            }
+        }
+
+        val initialEntry = compose.runOnIdle { homeEntry }
+        val cases = listOf(
+            599 to VaultroidWidth.Compact,
+            600 to VaultroidWidth.Medium,
+            839 to VaultroidWidth.Medium,
+            840 to VaultroidWidth.Expanded,
+            1199 to VaultroidWidth.Expanded,
+            1200 to VaultroidWidth.Large,
+            599 to VaultroidWidth.Compact,
+        )
+        for ((dpWidth, expected) in cases) {
+            compose.runOnIdle { width.value = dpWidth.dp }
+            assertDestination("Home")
+            compose.runOnIdle {
+                assertEquals(expected, renderedWidth)
+                assertSame(initialEntry, homeEntry)
+            }
+        }
+    }
+
+    @Test
     fun savedNavigationRestoresWhileAccessIsGranted() {
         compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(auth) }
+        restoration.setContent { VaultroidApp(auth, testHomeContent) }
 
         select("Cards")
         select("Profile")
@@ -206,7 +255,7 @@ class AppNavigationTest {
     @Test
     fun revokingAccessDiscardsProtectedNavigation() {
         compose.runOnUiThread { auth.grantDemoAccess() }
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
 
         select("Analytics")
         select("Profile")
@@ -221,7 +270,7 @@ class AppNavigationTest {
         var currentOwner = auth
         compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(currentOwner) }
+        restoration.setContent { VaultroidApp(currentOwner, testHomeContent) }
 
         select("Profile")
         // The previously active host is still protected when its navigation state is saved.
@@ -240,7 +289,7 @@ class AppNavigationTest {
     fun expiredTabActionLocksAndUnlockCannotRestoreOldTabsOrAcceptStaleLogout() {
         compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(auth) }
+        restoration.setContent { VaultroidApp(auth, testHomeContent) }
         select("Cards")
         select("Profile")
         val staleLogout = requireNotNull(
@@ -272,7 +321,7 @@ class AppNavigationTest {
         var currentOwner = auth
         compose.runOnUiThread { auth.grantDemoAccess() }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(currentOwner) }
+        restoration.setContent { VaultroidApp(currentOwner, testHomeContent) }
         select("Profile")
 
         // Restore the previously protected bundle against an owner already locked on return.
@@ -301,7 +350,7 @@ class AppNavigationTest {
     @Test
     fun twoGrantsWithoutAnInterveningFrameStillUseDifferentTabStacks() {
         compose.runOnUiThread { auth.grantDemoAccess() }
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         select("Profile")
         compose.runOnIdle {
             auth.revoke()
@@ -313,7 +362,7 @@ class AppNavigationTest {
     @Test
     fun signedOutContentIsReachableAtDoubleTextSizeInAShortWindow() {
         compose.setContent {
-            TestViewport(320.dp, 240.dp) { VaultroidApp(auth) }
+            TestViewport(320.dp, 240.dp) { VaultroidApp(auth, testHomeContent) }
         }
 
         compose.onNodeWithText("Beyond Banking.").performScrollTo().assertIsDisplayed()
@@ -326,8 +375,8 @@ class AppNavigationTest {
     }
 
     private fun assertDestination(name: String) {
-        compose.onNode(hasText(name) and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading))
-            .assertIsDisplayed()
+        val title = if (name == "Home") welcome else hasText(name)
+        compose.onNode(title and SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)).assertIsDisplayed()
         navigationItem(name).assertIsSelected()
     }
 
@@ -349,7 +398,7 @@ class AppNavigationTest {
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)
         val layouts = mutableListOf<TextLayoutResult>()
-        val label = compose.onNode(hasText(name) and hasAnyAncestor(hasClickAction()), useUnmergedTree = true)
+        val label = compose.onNode(hasText(name) and hasAnyAncestor(tab), useUnmergedTree = true)
         label.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertFalse(name, layout.hasVisualOverflow)
@@ -361,7 +410,8 @@ class AppNavigationTest {
         }
     }
 
-    private fun navigationItem(name: String) = compose.onNode(hasText(name) and hasClickAction())
+    private val tab = hasClickAction() and SemanticsMatcher.keyIsDefined(SemanticsProperties.Selected)
+    private fun navigationItem(name: String) = compose.onNode(hasText(name) and tab)
 
     private val destinations = listOf("Home", "Cards", "Analytics", "More", "Profile")
     private val horizontalScroll = SemanticsMatcher.keyIsDefined(SemanticsProperties.HorizontalScrollAxisRange)
@@ -385,18 +435,20 @@ class AppNavigationMotionTest {
     @Test
     fun zeroMotionScaleFinishesTheTabTransitionWithoutTheNormalFade() {
         compose.runOnUiThread { auth.grantDemoAccess() }
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         val heading = SemanticsMatcher.keyIsDefined(SemanticsProperties.Heading)
-        compose.onNode(hasText("Home") and heading).assertIsDisplayed()
+        compose.onNode(welcome and heading).assertIsDisplayed()
 
         compose.mainClock.autoAdvance = false
         compose.onNode(hasText("Cards") and hasClickAction()).performClick()
         compose.mainClock.advanceTimeBy(64)
 
         compose.onNode(hasText("Cards") and heading).assertIsDisplayed()
-        compose.onNode(hasText("Home") and heading).assertDoesNotExist()
+        compose.onNode(welcome and heading).assertDoesNotExist()
     }
 }
+
+private val welcome = hasTestTag("home_welcome") and hasText("Welcome")
 
 private fun SignInViewModel.grantDemoAccess() = submit(DemoAuthFixture.email, DemoAuthFixture.password)
 
@@ -408,7 +460,7 @@ internal fun TestViewport(width: Dp, height: Dp, fontScale: Float = 2f, content:
             constraints.maxWidth / width.value,
             constraints.maxHeight / height.value,
         )
-        // The fixture dimensions are multiples of eight. Keep their pixel rounding exact.
+        // Eighths keep width breakpoints exact in pixels, including on resized test surfaces.
         val viewportDensity = floor(density * 8) / 8
         CompositionLocalProvider(LocalDensity provides Density(viewportDensity, fontScale)) {
             Box(Modifier.size(width, height)) { content() }
