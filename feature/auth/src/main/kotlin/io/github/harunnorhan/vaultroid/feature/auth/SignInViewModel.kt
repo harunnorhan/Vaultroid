@@ -20,11 +20,16 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
 @HiltViewModel
-class SignInViewModel(
+class SignInViewModel internal constructor(
     private val repository: AuthRepository,
+    private val reader: DemoSessionReader,
     private val now: () -> Long,
 ) : ViewModel() {
-    @Inject constructor(repository: AuthRepository) : this(repository, SystemClock::elapsedRealtime)
+    @Inject constructor(repository: AuthRepository, reader: DemoSessionReader) :
+        this(repository, reader, SystemClock::elapsedRealtime)
+
+    constructor(repository: AuthRepository, now: () -> Long = SystemClock::elapsedRealtime) :
+        this(repository, DemoSessionReader({}, { _, _ -> }), now)
 
     private val mutableState = MutableStateFlow(SignInUiState())
     val state: StateFlow<SignInUiState> = mutableState.asStateFlow()
@@ -32,6 +37,10 @@ class SignInViewModel(
     private var backgrounded = false
     private var timeouts: SessionTimeouts? = null
     private var expiryJob: Job? = null
+
+    init {
+        reader.attach(state, ::checkExpiry)
+    }
 
     @MainThread
     fun inputChanged(formEpoch: Long = state.value.resetCount) {
@@ -87,6 +96,8 @@ class SignInViewModel(
     private fun grant(identity: DemoIdentity, formEpoch: Long) {
         val session = SessionState.Authenticated(DemoSession(identity))
         val deadlines = SessionTimeouts(now())
+        // Lock keeps the partition in use, but every unlock gets its own grant.
+        if (state.value.session === SessionState.SignedOut) reader.onGranted(identity)
         timeouts = deadlines
         mutableState.value = SignInUiState(resetCount = formEpoch, session = session)
         if (timeouts === deadlines) watchExpiry(deadlines)
@@ -160,7 +171,21 @@ class SignInViewModel(
     }
 
     @MainThread
-    fun revoke() = reset(SessionState.SignedOut)
+    fun revoke() = endSession(logout = true)
+
+    private fun endSession(logout: Boolean) {
+        // Register release on Main before a signed-out state collector can start another grant.
+        val identity = when (val current = state.value.session) {
+            is SessionState.Authenticated -> current.session.identity
+            is SessionState.Locked -> current.identity
+            SessionState.SignedOut -> null
+        }
+        try {
+            if (identity != null) reader.onReleased(identity, logout)
+        } finally {
+            reset(SessionState.SignedOut)
+        }
+    }
 
     private fun reset(session: SessionState) {
         val previous = submission
@@ -173,6 +198,7 @@ class SignInViewModel(
     }
 
     override fun onCleared() {
-        revoke()
+        reader.detach(state)
+        endSession(logout = false)
     }
 }
