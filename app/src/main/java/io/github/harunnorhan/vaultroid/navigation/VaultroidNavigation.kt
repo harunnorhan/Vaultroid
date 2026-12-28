@@ -22,9 +22,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -37,15 +39,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
+import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.navigation.compose.navigation
 import androidx.navigation.compose.rememberNavController
+import androidx.navigation.toRoute
 import io.github.harunnorhan.vaultroid.R
+import io.github.harunnorhan.vaultroid.banking.AmountVisibilityViewModel
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidButton
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavItem
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidNavigationBar
@@ -55,6 +63,11 @@ import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.vaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.motion.VaultroidMotion
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
+import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
+import io.github.harunnorhan.vaultroid.feature.accounts.AccountsRoute
+import io.github.harunnorhan.vaultroid.feature.accounts.AccountsViewModel
+import io.github.harunnorhan.vaultroid.feature.home.HomeRoute
+import io.github.harunnorhan.vaultroid.feature.home.HomeViewModel
 import io.github.harunnorhan.vaultroid.feature.onboarding.OnboardingScreen
 import io.github.harunnorhan.vaultroid.startup.StartupState
 import kotlinx.serialization.Serializable
@@ -150,13 +163,18 @@ internal fun ProtectedShell(
     navController: NavHostController,
     onInteraction: () -> Boolean,
     onLogout: () -> Unit,
-    homeContent: @Composable (NavBackStackEntry, VaultroidWidth) -> Unit,
     modifier: Modifier = Modifier,
+    homeContent: (@Composable (NavBackStackEntry, VaultroidWidth) -> Unit)? = null,
+    banking: ViewModelProvider.Factory? = null,
 ) {
+    require((homeContent == null) != (banking == null))
+    val currentBanking by rememberUpdatedState(banking)
+    val interact by rememberUpdatedState(onInteraction)
     val currentLogout by rememberUpdatedState(onLogout)
     val currentHome by rememberUpdatedState(homeContent)
     val entry by navController.currentBackStackEntryAsState()
-    val selected = topLevelDestinations.indexOfFirst {
+    val inAccounts = entry?.destination?.parent?.hasRoute<AccountsGraph>() == true
+    val selected = if (inAccounts) 0 else topLevelDestinations.indexOfFirst {
         entry?.destination?.hasRoute(it.route::class) == true
     }.coerceAtLeast(0)
     val navigationItems = topLevelDestinations.mapIndexed { index, destination ->
@@ -165,15 +183,23 @@ internal fun ProtectedShell(
             Icon(painterResource(icon), contentDescription = null)
         }
     }
+    val source = entry
     val select: (Int) -> Unit = { index ->
-        if (onInteraction() && index != selected) {
-            navController.navigate(topLevelDestinations[index].route) {
-                popUpTo(navController.graph.findStartDestination().id) { saveState = true }
-                launchSingleTop = true
-                restoreState = true
+        if (source != null && source === navController.currentBackStackEntry && onInteraction()) {
+            if (index == 0 && !source.destination.hasRoute<Home>()) {
+                // Keep the existing Home entry and its callbacks. Only top-level tabs are restorable.
+                navController.popBackStack<Home>(inclusive = false, saveState = !inAccounts)
+            } else if (index != selected) {
+                navController.navigate(topLevelDestinations[index].route) {
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = !inAccounts }
+                    launchSingleTop = true
+                    restoreState = true
+                }
             }
         }
     }
+
+    if (banking != null) BindFinancialObservers(navController, banking)
 
     BoxWithConstraints(
         modifier.fillMaxSize().onPreviewKeyEvent { event ->
@@ -202,15 +228,113 @@ internal fun ProtectedShell(
                     topLevelDestinations.forEach { destination ->
                         composable(route = destination.route::class) { backStackEntry ->
                             if (destination.route == Home) {
-                                currentHome(backStackEntry, width)
+                                val override = currentHome
+                                if (override != null) {
+                                    override(backStackEntry, width)
+                                } else {
+                                    BankingDestination(navController, backStackEntry, width, checkNotNull(currentBanking), interact)
+                                }
                             } else {
                                 ShellDestination(destination, currentLogout)
                             }
                         }
                     }
+                    navigation<AccountsGraph>(startDestination = AccountList) {
+                        composable<AccountList> {
+                            BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                        }
+                        composable<AccountDetails> {
+                            BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+// Destination changes are synchronous. Outgoing compositions can remain alive during fades.
+@Composable
+private fun BindFinancialObservers(controller: NavHostController, factory: ViewModelProvider.Factory) {
+    DisposableEffect(controller, factory) {
+        var activeAccounts: AccountsViewModel? = null
+        val listener = NavController.OnDestinationChangedListener { nav, destination, _ ->
+            // The published back-stack flow updates after this listener. Resolve owners from the live queue.
+            val home = ViewModelProvider(nav.getBackStackEntry(nav.graph.findStartDestination().id), factory)[HomeViewModel::class]
+            if (destination.parent?.hasRoute<AccountsGraph>() == true) {
+                home.setActive(false)
+                val accounts = ViewModelProvider(nav.getBackStackEntry(checkNotNull(destination.parent).id), factory)[AccountsViewModel::class]
+                activeAccounts = accounts
+                if (destination.hasRoute<AccountList>()) {
+                    accounts.showList()
+                } else {
+                    accounts.showDetails(nav.currentBackStackEntry?.detailId())
+                }
+            } else {
+                activeAccounts?.deactivate()
+                activeAccounts = null
+                home.setActive(destination.hasRoute<Home>())
+            }
+        }
+        controller.addOnDestinationChangedListener(listener)
+        onDispose { controller.removeOnDestinationChangedListener(listener) }
+    }
+}
+
+private fun NavBackStackEntry.detailId(): AccountId? = try {
+    toRoute<AccountDetails>().accountId()
+} catch (_: IllegalArgumentException) {
+    null
+} catch (_: IllegalStateException) {
+    null
+}
+
+@Composable
+private fun BankingDestination(
+    controller: NavHostController,
+    entry: NavBackStackEntry,
+    width: VaultroidWidth,
+    factory: ViewModelProvider.Factory,
+    onInteraction: () -> Boolean,
+) {
+    val current by controller.currentBackStackEntryAsState()
+    if (current !== entry || controller.currentBackStackEntry !== entry) return
+    val root = remember(entry) { controller.getBackStackEntry(controller.graph.id) }
+    val visibility = ViewModelProvider(root, factory)[AmountVisibilityViewModel::class]
+    val collected by visibility.visible.collectAsStateWithLifecycle()
+    val visible = collected && visibility.canShow()
+    fun interact() = controller.currentBackStackEntry === entry && onInteraction()
+    fun open(id: AccountId) {
+        if (controller.currentBackStackEntry === entry) {
+            controller.navigate(AccountDetails(id)) { launchSingleTop = true }
+        }
+    }
+    if (entry.destination.hasRoute<Home>()) {
+        HomeRoute(
+            viewModel = ViewModelProvider(entry, factory)[HomeViewModel::class],
+            width = width,
+            onInteraction = ::interact,
+            amountsVisible = visible,
+            onToggleAmounts = visibility::toggle,
+            onViewAll = {
+                if (controller.currentBackStackEntry === entry) controller.navigate(AccountsGraph)
+            },
+            onAccount = ::open,
+        )
+    } else {
+        val graph = remember(entry) { controller.getBackStackEntry(checkNotNull(entry.destination.parent).id) }
+        val details = entry.destination.hasRoute<AccountDetails>()
+        AccountsRoute(
+            viewModel = ViewModelProvider(graph, factory)[AccountsViewModel::class],
+            width = width,
+            details = details,
+            id = if (details) entry.detailId() else null,
+            amountsVisible = visible,
+            onToggleAmounts = visibility::toggle,
+            onInteraction = ::interact,
+            onAccount = ::open,
+            onBack = { controller.popBackStack() },
+        )
     }
 }
 

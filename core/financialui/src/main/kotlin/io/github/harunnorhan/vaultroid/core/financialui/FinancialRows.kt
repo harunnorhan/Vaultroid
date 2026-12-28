@@ -1,7 +1,8 @@
-package io.github.harunnorhan.vaultroid.feature.home
+package io.github.harunnorhan.vaultroid.core.financialui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -22,14 +23,16 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected as isSelected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
@@ -48,7 +51,7 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
 import java.time.ZoneId
 
 @Composable
-internal fun Amount(
+fun Amount(
     money: Money,
     visible: Boolean,
     style: TextStyle,
@@ -59,7 +62,7 @@ internal fun Amount(
 ) {
     val code = money.currency.name
     // Never compose the original text under a mask. Layout results and both semantics trees
-    // must be free of financial amounts while the dashboard is hidden.
+    // must be free of financial amounts while amounts are hidden.
     if (visible) {
         val locale = LocalConfiguration.current.locales[0]
         val number = remember(money, locale, signed) { formatMoney(money, locale, signed) }
@@ -70,7 +73,7 @@ internal fun Amount(
             color = color,
         )
     } else {
-        val mask = stringResource(R.string.home_mask_description)
+        val mask = stringResource(R.string.financial_mask_description)
         Text(
             text = "$code ••••••",
             modifier = modifier.clearAndSetSemantics { contentDescription = "$code, $mask" },
@@ -81,13 +84,25 @@ internal fun Amount(
 }
 
 @Composable
-internal fun AccountCard(account: AccountRow, visible: Boolean) {
+fun AccountCard(
+    account: AccountRow,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    selected: Boolean = false,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val shape = MaterialTheme.shapes.large
+    val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
     VaultroidCard(
-        Modifier.fillMaxWidth().testTag("home_account_row").semantics(mergeDescendants = true) {}
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+        modifier.fillMaxWidth().clip(shape)
+            .border(1.dp, if (selected) colors.primary else colors.outlineVariant, shape)
+            .then(action).semantics(mergeDescendants = true) {
+                if (selected) isSelected = true
+            },
     ) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val narrow = maxWidth < 244.dp * LocalDensity.current.fontScale
+            val narrow = maxWidth < 244.dp * LocalDensity.current.fontScale + VaultroidSpacing.D32
             val labelStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
             Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
                 Row(
@@ -98,6 +113,14 @@ internal fun AccountCard(account: AccountRow, visible: Boolean) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
                         Text(account.label, style = labelStyle)
                         if (!narrow) AccountBalances(account, visible)
+                    }
+                    if (selected || onClick != null) {
+                        Icon(
+                            painterResource(if (selected) VaultroidIcons.Check else VaultroidIcons.Forward),
+                            contentDescription = null,
+                            modifier = Modifier.size(VaultroidSpacing.D20),
+                            tint = if (selected) colors.primary else colors.onSurfaceVariant,
+                        )
                     }
                 }
                 // In a constrained row the amount needs the whole card width.
@@ -137,27 +160,27 @@ private fun AccountBalances(account: AccountRow, visible: Boolean) {
         account.booked,
         visible,
         MaterialTheme.typography.titleLarge,
-        description = stringResource(R.string.home_booked_amount),
+        description = stringResource(R.string.financial_booked_amount),
     )
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val style = MaterialTheme.typography.bodyMedium
     val available = account.available
     if (available == null) {
-        Text(stringResource(R.string.home_available_unknown), style = style, color = secondary)
+        Text(stringResource(R.string.financial_available_unknown), style = style, color = secondary)
     } else {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
-            Text(stringResource(R.string.home_available), style = style, color = secondary)
+            Text(stringResource(R.string.financial_available), style = style, color = secondary)
             Amount(available, visible, style, color = secondary)
         }
     }
 }
 
 @Composable
-internal fun TransactionItem(transaction: TransactionRow, visible: Boolean) {
+fun TransactionItem(transaction: TransactionRow, visible: Boolean, modifier: Modifier = Modifier) {
     val direction = when (transaction.direction) {
-        TransactionDirection.Incoming -> R.string.home_incoming
-        TransactionDirection.Outgoing -> R.string.home_outgoing
-        TransactionDirection.Neutral -> R.string.home_neutral
+        TransactionDirection.Incoming -> R.string.financial_incoming
+        TransactionDirection.Outgoing -> R.string.financial_outgoing
+        TransactionDirection.Neutral -> R.string.financial_neutral
     }
     val icon = when (transaction.category) {
         TransactionCategory.Purchase -> VaultroidIcons.Shopping
@@ -165,7 +188,7 @@ internal fun TransactionItem(transaction: TransactionRow, visible: Boolean) {
         TransactionCategory.Fee -> VaultroidIcons.Receipt
         TransactionCategory.Unknown -> VaultroidIcons.Account
     }
-    Column(Modifier.fillMaxWidth().testTag("home_transaction_row").semantics(mergeDescendants = true) {}) {
+    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = VaultroidSpacing.D12)) {
             val stacked = maxWidth < 320.dp * LocalDensity.current.fontScale
             Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
@@ -210,16 +233,16 @@ private fun TransactionAmount(transaction: TransactionRow, visible: Boolean, dir
 private fun TransactionDetails(transaction: TransactionRow, modifier: Modifier) {
     val category = stringResource(
         when (transaction.category) {
-            TransactionCategory.Transfer -> R.string.home_transfer
-            TransactionCategory.Fee -> R.string.home_fee
-            TransactionCategory.Purchase -> R.string.home_purchase
-            TransactionCategory.Unknown -> R.string.home_uncategorized
+            TransactionCategory.Transfer -> R.string.financial_transfer
+            TransactionCategory.Fee -> R.string.financial_fee
+            TransactionCategory.Purchase -> R.string.financial_purchase
+            TransactionCategory.Unknown -> R.string.financial_uncategorized
         },
     )
     val status = when (transaction.status) {
-        TransactionStatus.Booked -> R.string.home_booked
-        TransactionStatus.Pending -> R.string.home_pending
-        TransactionStatus.Unknown -> R.string.home_unknown_status
+        TransactionStatus.Booked -> R.string.financial_booked
+        TransactionStatus.Pending -> R.string.financial_pending
+        TransactionStatus.Unknown -> R.string.financial_unknown_status
     }
     val merchant = transaction.merchant?.takeIf { it.isNotBlank() }
     val detail = MaterialTheme.typography.labelSmall

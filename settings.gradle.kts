@@ -26,6 +26,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Vaultroid"
 include(
-    ":app", ":core:data", ":core:database", ":core:designsystem", ":core:domain",
-    ":feature:auth", ":feature:home", ":feature:onboarding",
+    ":app", ":core:data", ":core:database", ":core:designsystem", ":core:domain", ":core:financialui",
+    ":feature:accounts", ":feature:auth", ":feature:home", ":feature:onboarding",
 )

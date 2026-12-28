@@ -12,6 +12,9 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionCategory
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionDirection
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
+import io.github.harunnorhan.vaultroid.core.financialui.AccountRow
+import io.github.harunnorhan.vaultroid.core.financialui.BalanceTotal
+import io.github.harunnorhan.vaultroid.core.financialui.TransactionRow
 import java.time.Instant
 
 private val sample = HomeUiState(

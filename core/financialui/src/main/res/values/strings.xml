@@ -1,0 +1,21 @@
+<resources>
+    <string name="financial_demo">Demo</string>
+    <string name="financial_hide">Hide amounts</string>
+    <string name="financial_show">Show amounts</string>
+    <string name="financial_visible">Amounts visible</string>
+    <string name="financial_hidden">Amounts hidden</string>
+    <string name="financial_mask_description">Amount hidden</string>
+    <string name="financial_transfer">Transfer</string>
+    <string name="financial_booked_amount">Booked balance</string>
+    <string name="financial_available">Available</string>
+    <string name="financial_available_unknown">Available unknown</string>
+    <string name="financial_purchase">Purchase</string>
+    <string name="financial_fee">Fee</string>
+    <string name="financial_uncategorized">Uncategorized</string>
+    <string name="financial_pending">Pending</string>
+    <string name="financial_booked">Booked</string>
+    <string name="financial_unknown_status">Unknown status</string>
+    <string name="financial_incoming">Incoming</string>
+    <string name="financial_outgoing">Outgoing</string>
+    <string name="financial_neutral">No balance change</string>
+</resources>

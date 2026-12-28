@@ -13,12 +13,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -27,54 +23,32 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipRect
-import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
-import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidWordmark
 import io.github.harunnorhan.vaultroid.core.designsystem.icon.VaultroidIcons
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
-import io.github.harunnorhan.vaultroid.core.designsystem.R as DesignSystemR
+import io.github.harunnorhan.vaultroid.core.financialui.Amount
+import io.github.harunnorhan.vaultroid.core.financialui.BalanceTotal
+import io.github.harunnorhan.vaultroid.core.financialui.DemoBadge
+import io.github.harunnorhan.vaultroid.core.financialui.DisabledActions
+import io.github.harunnorhan.vaultroid.core.financialui.VisibilityButton
+import io.github.harunnorhan.vaultroid.core.financialui.balanceWave
 
 @Composable
 internal fun WelcomeHeader() {
     val palette = MaterialTheme.colorScheme
-    val wave = painterResource(DesignSystemR.drawable.bg_balance_wave)
-    Box(
-        Modifier.fillMaxWidth().drawBehind {
-            // Anchor the rising crest of the 2:1 artwork beside the greeting at every width.
-            val width = minOf(size.width * 1.18f, size.height * 5f)
-            clipRect {
-                translate(size.width - width * 0.49f, size.height - width * 0.42f) {
-                    with(wave) { draw(Size(width, width / 2)) }
-                }
-                drawRect(
-                    Brush.horizontalGradient(
-                        colors = listOf(palette.background, Color.Transparent),
-                        startX = size.width - width * 0.38f,
-                        endX = size.width - width * 0.12f,
-                    ),
-                )
-            }
-        },
-    ) {
+    Box(Modifier.fillMaxWidth().balanceWave()) {
         Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D16)) {
             Row(
                 Modifier.fillMaxWidth(),
@@ -82,21 +56,7 @@ internal fun WelcomeHeader() {
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 VaultroidWordmark(stringResource(R.string.home_brand), Modifier.width(136.dp))
-                Row(
-                    Modifier.background(palette.primary.copy(alpha = 0.09f), CircleShape)
-                        .border(1.dp, palette.primary.copy(alpha = 0.32f), CircleShape)
-                        .padding(horizontal = VaultroidSpacing.D12, vertical = VaultroidSpacing.D4),
-                    horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(Modifier.size(VaultroidSpacing.D8).background(palette.primary, CircleShape))
-                    Text(
-                        stringResource(R.string.home_demo),
-                        modifier = Modifier.testTag("home_demo"),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = palette.primary,
-                    )
-                }
+                DemoBadge(Modifier.testTag("home_demo"))
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -118,7 +78,6 @@ internal fun WelcomeHeader() {
 internal fun BalanceOverview(totals: List<BalanceTotal>, visible: Boolean, onToggle: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.large
-    val visibility = stringResource(if (visible) R.string.home_visible else R.string.home_hidden)
     BoxWithConstraints(
         Modifier.fillMaxWidth().clip(shape)
             .background(Brush.linearGradient(listOf(colors.surfaceVariant, colors.background)))
@@ -148,16 +107,7 @@ internal fun BalanceOverview(totals: List<BalanceTotal>, visible: Boolean, onTog
                     modifier = Modifier.weight(1f, fill = false),
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                IconButton(
-                    onClick = onToggle,
-                    modifier = Modifier.size(VaultroidSpacing.D48).testTag("home_visibility")
-                        .semantics { stateDescription = visibility },
-                ) {
-                    Icon(
-                        painterResource(if (visible) VaultroidIcons.Eye else VaultroidIcons.EyeOff),
-                        stringResource(if (visible) R.string.home_hide else R.string.home_show),
-                    )
-                }
+                VisibilityButton(visible, onToggle, Modifier.testTag("home_visibility"))
             }
             val primaryStyle = if (this@BoxWithConstraints.maxWidth < 260.dp * scale) {
                 MaterialTheme.typography.headlineSmall
@@ -205,10 +155,11 @@ private fun BalanceFigure(
     style: TextStyle,
     color: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    if (total.amount == null) {
+    val amount = total.amount
+    if (amount == null) {
         Text(stringResource(R.string.home_balance_unavailable, total.currency.name), style = MaterialTheme.typography.bodyLarge)
     } else {
-        Amount(total.amount, visible, style, color = color)
+        Amount(amount, visible, style, color = color)
     }
 }
 
@@ -221,54 +172,5 @@ private val shortcuts = listOf(
 
 @Composable
 internal fun QuickActions() {
-    val reason = stringResource(R.string.home_actions_disabled)
-    val colors = MaterialTheme.colorScheme
-    val shape = MaterialTheme.shapes.large
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val columns = if (maxWidth < 268.dp * LocalDensity.current.fontScale) 2 else 4
-        val wide = maxWidth >= 600.dp
-        val tile = Modifier.background(colors.surface, shape).border(1.dp, colors.outlineVariant, shape)
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12),
-        ) {
-            shortcuts.chunked(columns).forEach { actions ->
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
-                    actions.forEach { (icon, label) ->
-                        Column(
-                            Modifier.weight(1f).sizeIn(minHeight = VaultroidSpacing.D48)
-                                .then(if (wide) tile.padding(VaultroidSpacing.D12) else Modifier)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    disabled()
-                                    stateDescription = reason
-                                },
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8),
-                        ) {
-                            Box(
-                                if (wide) Modifier else Modifier.size(60.dp, 56.dp).then(tile),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                Icon(painterResource(icon), null, tint = colors.primary.copy(alpha = 0.72f))
-                            }
-                            Text(
-                                stringResource(label),
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-            Text(
-                reason,
-                color = colors.onSurfaceVariant,
-                style = MaterialTheme.typography.labelSmall,
-                textAlign = TextAlign.Center,
-            )
-            HorizontalDivider(color = colors.outlineVariant)
-        }
-    }
+    DisabledActions(shortcuts, stringResource(R.string.home_actions_disabled))
 }

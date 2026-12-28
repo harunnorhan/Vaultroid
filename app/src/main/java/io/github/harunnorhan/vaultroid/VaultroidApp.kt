@@ -3,11 +3,13 @@ package io.github.harunnorhan.vaultroid
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.rememberNavController
+import io.github.harunnorhan.vaultroid.banking.BankingViewModelFactory
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
@@ -32,8 +34,9 @@ internal typealias HomeContent = @Composable (
 @Composable
 internal fun VaultroidApp(
     auth: SignInViewModel,
-    homeContent: HomeContent,
+    homeContent: HomeContent?,
     modifier: Modifier = Modifier,
+    bankingFactory: BankingViewModelFactory? = null,
     startupState: StartupState = StartupState.SignedOut,
     onCompleteOnboarding: () -> Unit = {},
     onRetryStartup: () -> Unit = {},
@@ -53,7 +56,12 @@ internal fun VaultroidApp(
                         navController = rememberNavController(),
                         onInteraction = interact,
                         onLogout = { if (interact()) auth.revoke() },
-                        homeContent = { entry, width -> homeContent(entry, width, session.session, interact) },
+                        homeContent = if (homeContent == null) null else { entry, width ->
+                            homeContent(entry, width, session.session, interact)
+                        },
+                        banking = remember(session.session, bankingFactory) {
+                            bankingFactory?.forGrant(session.session)
+                        },
                         modifier = modifier,
                     )
                 }

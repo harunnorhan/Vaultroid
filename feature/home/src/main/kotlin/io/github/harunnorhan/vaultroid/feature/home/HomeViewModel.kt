@@ -10,6 +10,10 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
 import io.github.harunnorhan.vaultroid.core.domain.banking.Transaction
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
+import io.github.harunnorhan.vaultroid.core.financialui.FinancialGrant
+import io.github.harunnorhan.vaultroid.core.financialui.bookedTotals
+import io.github.harunnorhan.vaultroid.core.financialui.toRow
+import io.github.harunnorhan.vaultroid.core.financialui.withoutAccount
 import java.util.Collections
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -21,18 +25,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.job
 import kotlinx.coroutines.launch
 
-/** Read-only view of the exact grant for this protected back-stack entry. */
-interface HomeGrant {
-    /** Synchronous identity check for rendering. */
-    fun isActive(): Boolean
-    suspend fun isCurrent(): Boolean
-    suspend fun awaitInvalidation()
-}
-
 class HomeViewModel(
     private val accounts: AccountRepository,
     private val transactions: TransactionRepository,
-    grant: HomeGrant,
+    grant: FinancialGrant,
 ) : ViewModel() {
     private val mutableState = MutableStateFlow(HomeUiState())
     val state: StateFlow<HomeUiState> = mutableState.asStateFlow()
@@ -46,9 +42,11 @@ class HomeViewModel(
     }
 
     private val histories = mutableMapOf<AccountId, History>()
+    private var awaitingMembership = false
     private var accountJob: Job? = null
     private var nextKey = 0L
-    private var activeGrant: HomeGrant? = grant
+    private var activeGrant: FinancialGrant? = grant
+    private var observing = false
     private val watcher = viewModelScope.launch(start = CoroutineStart.LAZY) {
         // The repository may end by cancellation alone. Watch even when another tab is visible.
         grant.awaitInvalidation()
@@ -57,17 +55,30 @@ class HomeViewModel(
 
     init {
         watcher.start()
-        if (activeGrant != null) observeAccounts()
     }
 
     fun canRender(): Boolean = activeGrant?.isActive() == true
 
-    fun toggleAmounts() {
-        viewModelScope.launch {
-            if (!authorized()) return@launch
-            val current = state.value
-            mutableState.value = current.copy(amountsVisible = !current.amountsVisible)
+    internal fun canRender(snapshot: HomeUiState) = canRender() && state.value == snapshot
+
+    /** Called on Main by the navigation owner. An outgoing composition can outlive its destination. */
+    fun setActive(active: Boolean) {
+        if (activeGrant == null || active == observing) return
+        observing = active
+        if (active) {
+            observeAccounts()
+        } else {
+            stopObservations()
+            mutableState.value = HomeUiState()
         }
+    }
+
+    // Resolve a grant-local key only after the host has validated this user interaction.
+    internal fun accountIdFor(key: Long): AccountId? {
+        if (!observing || !canRender() || state.value.accountState != SectionState.Ready) return null
+        return histories.entries.firstOrNull {
+            it.value.accountKey == key && it.value.status != SectionState.Restricted
+        }?.key
     }
 
     fun retry(snapshot: HomeUiState) {
@@ -95,7 +106,7 @@ class HomeViewModel(
         val current = activeGrant?.isCurrent() ?: return false
         currentCoroutineContext().ensureActive()
         if (!current || !canRender()) invalidate()
-        return activeGrant != null
+        return observing && activeGrant != null
     }
 
     private fun observeAccounts() {
@@ -118,8 +129,11 @@ class HomeViewModel(
     }
 
     private fun updateAccounts(snapshot: List<Account>) {
+        val grant = activeGrant ?: return
+        if (snapshot.any { !grant.owns(it) }) return accountFailure(Failure.Forbidden)
         val membership = snapshot.map { it.id }.toSet()
         if (membership.size != snapshot.size) return accountFailure(Failure.InvalidData)
+        awaitingMembership = false
         for (removed in histories.keys - membership) histories.remove(removed)?.job?.cancel()
         val added = membership - histories.keys
         for (id in added) histories[id] = History(nextKey++)
@@ -148,7 +162,6 @@ class HomeViewModel(
             totals = if (stale) previous.totals else emptyList(),
             accountState = if (stale) SectionState.Stale else status,
             historyState = status,
-            amountsVisible = previous.amountsVisible,
             retryVersion = previous.retryVersion + 1,
         )
     }
@@ -162,6 +175,9 @@ class HomeViewModel(
             transactions.observeTransactions(id, RECENT_LIMIT).collect { result ->
                 if (!authorized() || !ownsHistory()) return@collect
                 if (result == Failure.Unauthorized) return@collect invalidate()
+                if (result == Failure.NotFound || result == Failure.Forbidden) {
+                    return@collect removeInaccessibleAccount(id, history)
+                }
                 val entries = if (result is Success) result.value else emptyList()
                 val ids = entries.map { it.id }.toSet()
                 history.status = when {
@@ -180,12 +196,30 @@ class HomeViewModel(
         next.start()
     }
 
+    // The history query can see a removal before the list invalidation arrives. Never retain
+    // that balance in a stale snapshot or present a partial sum as the full currency total.
+    private fun removeInaccessibleAccount(id: AccountId, history: History) {
+        if (histories.size == 1) return accountFailure(Failure.Forbidden)
+        histories.remove(id)
+        history.job?.cancel()
+        awaitingMembership = true
+        val current = state.value
+        val removed = current.accounts.single { it.key == history.accountKey }
+        val remaining = current.accounts.filterNot { it.key == history.accountKey }
+        publishHistory(
+            current.copy(
+                accounts = Collections.unmodifiableList(remaining),
+                totals = current.totals.withoutAccount(removed, remaining),
+            ),
+        )
+    }
+
     private fun publishHistory(current: HomeUiState) {
         if (!canRender()) return invalidate()
         val sources = histories.values
         val status = when {
             sources.any { it.status == SectionState.Unavailable } -> SectionState.Unavailable
-            sources.any { it.status == SectionState.Restricted } -> SectionState.Restricted
+            awaitingMembership || sources.any { it.status == SectionState.Restricted } -> SectionState.Restricted
             sources.any { it.status == SectionState.Loading } -> SectionState.Loading
             else -> SectionState.Ready
         }
@@ -201,9 +235,18 @@ class HomeViewModel(
     }
 
     private fun clearHistory() {
+        awaitingMembership = false
         val removed = histories.values.toList()
         histories.clear()
         removed.forEach { it.job?.cancel() }
+    }
+
+    private fun stopObservations() {
+        observing = false
+        val previous = accountJob
+        accountJob = null
+        clearHistory()
+        previous?.cancel()
     }
 
     private fun invalidate() {
@@ -214,9 +257,7 @@ class HomeViewModel(
             historyState = SectionState.Invalidated,
             amountsVisible = false,
         )
-        accountJob?.cancel()
-        accountJob = null
-        clearHistory()
+        stopObservations()
         watcher.cancel()
     }
 
