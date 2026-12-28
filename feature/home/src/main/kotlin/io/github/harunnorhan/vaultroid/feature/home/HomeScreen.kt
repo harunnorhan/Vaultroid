@@ -5,11 +5,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -17,6 +19,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
@@ -41,6 +44,9 @@ import io.github.harunnorhan.vaultroid.core.designsystem.icon.VaultroidIcons
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidColors
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
+import io.github.harunnorhan.vaultroid.core.financialui.AccountCard
+import io.github.harunnorhan.vaultroid.core.financialui.AccountRow
+import io.github.harunnorhan.vaultroid.core.financialui.TransactionItem
 import io.github.harunnorhan.vaultroid.core.designsystem.R as DesignSystemR
 
 @Composable
@@ -51,6 +57,8 @@ fun HomeScreen(
     onRetry: () -> Unit,
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
+    onViewAll: () -> Unit = {},
+    onAccount: (Long) -> Unit = {},
 ) {
     if (state.accountState == SectionState.Invalidated) return
     BoxWithConstraints(
@@ -87,22 +95,26 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D24)) {
                         val pane = Modifier.weight(1f).semantics { isTraversalGroup = true }
                         Column(pane, verticalArrangement = gaps) {
-                            AccountsTitle()
-                            state.accounts.forEach { key(it.key) { AccountCard(it, state.amountsVisible) } }
+                            AccountsTitle(onViewAll)
+                            state.accounts.forEach { key(it.key) { HomeAccount(it, state.amountsVisible, onAccount) } }
                         }
                         Column(pane, verticalArrangement = gaps) {
                             HistoryHeader(state, onRetry, reduceMotion)
-                            state.transactions.forEach { key(it.key) { TransactionItem(it, state.amountsVisible) } }
+                            state.transactions.forEach {
+                                key(it.key) { TransactionItem(it, state.amountsVisible, Modifier.testTag("home_transaction_row")) }
+                            }
                         }
                     }
                 }
             } else {
-                item("accounts") { AccountsTitle() }
-                items(state.accounts, key = { "account-${it.key}" }) { AccountCard(it, state.amountsVisible) }
+                item("accounts") { AccountsTitle(if (showHistory) onViewAll else null) }
+                items(state.accounts, key = { "account-${it.key}" }) {
+                    HomeAccount(it, state.amountsVisible, if (showHistory) onAccount else null)
+                }
                 if (showHistory) {
                     item("history") { HistoryHeader(state, onRetry, reduceMotion) }
                     items(state.transactions, key = { "transaction-${it.key}" }) {
-                        TransactionItem(it, state.amountsVisible)
+                        TransactionItem(it, state.amountsVisible, Modifier.testTag("home_transaction_row"))
                     }
                 }
             }
@@ -111,12 +123,37 @@ fun HomeScreen(
 }
 
 @Composable
-private fun AccountsTitle() {
-    Text(
-        stringResource(R.string.home_accounts),
-        modifier = Modifier.testTag("home_accounts").semantics { heading() },
-        style = MaterialTheme.typography.titleMedium,
+private fun HomeAccount(account: AccountRow, visible: Boolean, onAccount: ((Long) -> Unit)?) {
+    AccountCard(
+        account = account,
+        visible = visible,
+        modifier = Modifier.testTag("home_account_row"),
+        onClick = onAccount?.let { open -> { open(account.key) } },
     )
+}
+
+@Composable
+private fun AccountsTitle(onViewAll: (() -> Unit)?) {
+    FlowRow(
+        Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            stringResource(R.string.home_accounts),
+            modifier = Modifier.testTag("home_accounts").semantics { heading() },
+            style = MaterialTheme.typography.titleMedium,
+        )
+        if (onViewAll != null) {
+            TextButton(
+                onClick = onViewAll,
+                modifier = Modifier.heightIn(min = VaultroidSpacing.D48).testTag("home_view_all"),
+            ) {
+                Text(stringResource(R.string.home_view_all))
+                Icon(painterResource(VaultroidIcons.Forward), null, Modifier.size(VaultroidSpacing.D20))
+            }
+        }
+    }
 }
 
 @Composable

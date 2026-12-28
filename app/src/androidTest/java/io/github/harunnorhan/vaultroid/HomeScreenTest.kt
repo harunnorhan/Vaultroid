@@ -45,13 +45,13 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionCategory
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionDirection
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
-import io.github.harunnorhan.vaultroid.feature.home.AccountRow
-import io.github.harunnorhan.vaultroid.feature.home.BalanceTotal
+import io.github.harunnorhan.vaultroid.core.financialui.AccountRow
+import io.github.harunnorhan.vaultroid.core.financialui.BalanceTotal
 import io.github.harunnorhan.vaultroid.feature.home.HomeScreen
 import io.github.harunnorhan.vaultroid.feature.home.HomeUiState
 import io.github.harunnorhan.vaultroid.feature.home.SectionState
-import io.github.harunnorhan.vaultroid.feature.home.TransactionRow
-import io.github.harunnorhan.vaultroid.feature.home.formatMoney
+import io.github.harunnorhan.vaultroid.core.financialui.TransactionRow
+import io.github.harunnorhan.vaultroid.core.financialui.formatMoney
 import io.github.harunnorhan.vaultroid.navigation.ProtectedShell
 import java.time.Instant
 import org.junit.Assert.assertEquals

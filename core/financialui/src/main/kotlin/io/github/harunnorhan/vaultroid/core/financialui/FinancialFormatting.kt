@@ -1,4 +1,4 @@
-package io.github.harunnorhan.vaultroid.feature.home
+package io.github.harunnorhan.vaultroid.core.financialui
 
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import java.math.RoundingMode

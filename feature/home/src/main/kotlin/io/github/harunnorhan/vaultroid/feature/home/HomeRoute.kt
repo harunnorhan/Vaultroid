@@ -5,23 +5,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
+import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 
 @Composable
 fun HomeRoute(
     viewModel: HomeViewModel,
     width: VaultroidWidth,
     onInteraction: () -> Boolean,
+    amountsVisible: Boolean,
+    onToggleAmounts: () -> Unit,
+    onViewAll: () -> Unit,
+    onAccount: (AccountId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     // An outgoing destination may still be composed during a transition or lifecycle change.
-    if (!viewModel.canRender()) return
     val snapshot = state
+    if (!viewModel.canRender(snapshot)) return
     HomeScreen(
-        state = snapshot,
+        state = snapshot.copy(amountsVisible = amountsVisible),
         width = width,
-        onToggleAmounts = { if (onInteraction()) viewModel.toggleAmounts() },
+        onToggleAmounts = { if (onInteraction()) onToggleAmounts() },
         onRetry = { if (onInteraction()) viewModel.retry(snapshot) },
+        onViewAll = { if (onInteraction()) onViewAll() },
+        onAccount = { key ->
+            if (onInteraction()) viewModel.accountIdFor(key)?.let(onAccount)
+        },
         modifier = modifier,
     )
 }

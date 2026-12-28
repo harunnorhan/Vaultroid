@@ -1,5 +1,6 @@
 package io.github.harunnorhan.vaultroid
 
+import android.graphics.Bitmap
 import android.os.Build
 import android.os.SystemClock
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -7,6 +8,7 @@ import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.action.GeneralSwipeAction
 import androidx.test.espresso.action.Press
 import androidx.test.espresso.action.Swipe
@@ -20,7 +22,9 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
-import io.github.harunnorhan.vaultroid.feature.home.formatMoney
+import io.github.harunnorhan.vaultroid.core.financialui.formatBookingTime
+import io.github.harunnorhan.vaultroid.core.financialui.formatMoney
+import java.time.ZoneId
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -32,6 +36,10 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class BankingSessionTest {
+    // On a tablet the list and detail scroll independently. Both points are inside the single phone pane.
+    private val listColumn = 0.35f
+    private val detailColumn = 0.7f
+    private val locale get() = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.locales[0]
     private val everyday = AccountId("demo-bank", "everyday")
     private val transaction = TransactionId(everyday, "everyday-01")
     private val arguments = InstrumentationRegistry.getArguments()
@@ -54,6 +62,7 @@ class BankingSessionTest {
             // invocation the runner ends the process while this grant is still alive.
             if (processProbe) {
                 check(arguments.getString("waitForActivitiesToComplete") == "false")
+                openDetails("Everyday")
                 scenario.moveToState(Lifecycle.State.CREATED)
                 leaveForProcessExit = true
             }
@@ -83,10 +92,15 @@ class BankingSessionTest {
             authenticate()
             val original = scenario.banking()
             original.assertFixtures()
-            toggleAmounts("Hide amounts")
+            clickDescription("Hide amounts")
             await("Hidden balances") { amountsHidden() }
             scenario.recreate()
             await("Retained Home with hidden amounts") { visible("Home") && amountsHidden() }
+            openDetails("Everyday")
+            assertHiddenAccount()
+            scenario.recreate()
+            awaitDetails("Everyday")
+            assertHiddenAccount()
             val recreated = scenario.banking()
             recreated.assertFixtures()
             val beforeLock = recreated.accounts().observeAccounts()
@@ -103,8 +117,18 @@ class BankingSessionTest {
             recreated.assertFixtures()
 
             val beforeLogout = recreated.transactions().observeTransactions(everyday, 1)
-            toggleAmounts("Hide amounts")
-            await("Hidden before logout") { amountsHidden() }
+            openDetails("Everyday")
+            clickDescription("Hide amounts")
+            assertHiddenAccount()
+            scenario.captureAccounts("hidden")
+            pressBack()
+            await("Direct Back to Home") { !hasAction("Back") && (visible("Welcome") || visible("View all")) }
+            revealControl("Show amounts", backwards = true)
+            await("Home still hidden") { amountsHidden() }
+            openList()
+            assertHiddenAccount()
+            openDetails("Savings")
+            assertHiddenAccount()
             click("Profile")
             click("Log out")
             await("Signed out") { visible("Sign In") }
@@ -117,35 +141,87 @@ class BankingSessionTest {
     }
 
     @Test
+    fun accountListAndDetailsRenderOnlyTheSelectedRoomHistory() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            reachSignedOut()
+            authenticate()
+            val banking = scenario.banking()
+            val accounts = runBlocking { withTimeout(10_000) { banking.accounts().observeAccounts().first().success() } }
+            openList()
+            val twoPanes = visible("Select an account")
+            scenario.captureAccounts("list")
+            val list = readRows(listColumn)
+            assertEquals(4, accounts.size)
+            val labels = accounts.map { it.label }
+            assertTrue("Unexpected account order", list.filter { it in labels } == labels)
+            accounts.forEach { account ->
+                val booked = amount(account.bookedBalance.minorUnits, account.currency)
+                assertTrue("Missing Room account or balance", list.contains(account.label) && list.contains(booked))
+            }
+            revealControl("Everyday", backwards = true)
+            val visits = listOf("Everyday", "Savings", "Travel")
+            for (label in visits) {
+                val account = accounts.single { it.label == label }
+                val history = runBlocking {
+                    withTimeout(10_000) { banking.transactions().observeTransactions(account.id, 5).first().success() }
+                }
+                assertTrue("Incorrect repository scope", history.isNotEmpty() && history.all { it.id.accountId == account.id })
+                openDetails(label)
+                scenario.captureAccounts(label.lowercase())
+                val rows = readRows(detailColumn)
+                val text = rows.joinToString(" ")
+                val booked = amount(account.bookedBalance.minorUnits, account.currency)
+                val available = account.availableBalance?.let { amount(it.minorUnits, it.currency) } ?: "Available unknown"
+                assertTrue("Missing booked or available balance", text.contains(booked) && text.contains(available))
+                assertTrue("Expected a transaction preview", text.contains("Recent transactions"))
+                val expected = history.map { amount(it.amount.minorUnits, it.amount.currency, signed = true) }
+                assertTrue("Expected only the selected account in repository order", signedAmounts(rows) == expected)
+                history.mapNotNull { it.bookedAt }.forEach { time ->
+                    assertTrue("Missing booking time", text.contains(formatBookingTime(time, locale, ZoneId.systemDefault())))
+                }
+                if (label == "Everyday") {
+                    assertTrue("Missing pending hold", text.contains("Mica Bakery") && text.contains("Pending"))
+                    assertTrue("Incorrect purchase", text.contains("Fable Market") && !text.contains("Orbit Ferry"))
+                    scenario.captureAccounts("transactions")
+                    revealControl("Account information", detailColumn, backwards = true)
+                    click("Account information")
+                    val info = readRows(detailColumn).joinToString(" ")
+                    val updated = formatBookingTime(account.updatedAt, locale, ZoneId.systemDefault())
+                    assertTrue("Missing account metadata", info.contains("Last updated") && info.contains(updated))
+                    assertTrue("Missing account identity", info.contains("Account label") && info.contains(label))
+                    assertTrue("Missing account currency", info.contains("Currency") && info.contains(account.currency.name))
+                    scenario.captureAccounts("information")
+                } else {
+                    assertTrue("Unexpected pending hold", !text.contains("Mica Bakery") && !text.contains("Pending"))
+                    if (label == "Travel") assertTrue("Missing foreign purchase", text.contains("Orbit Ferry"))
+                }
+                // Switch the selected account in place on wide windows. Back must skip earlier selections.
+                if (!twoPanes || label == visits.last()) {
+                    clickDescription("Back")
+                    awaitList()
+                    if (twoPanes) assertTrue(visible("Select an account"))
+                }
+            }
+            pressBack()
+            await("Back to Home") { !hasAction("Back") && (visible("Welcome") || visible("View all")) }
+            revealControl("View all")
+        }
+    }
+
+    @Test
     fun dashboardShowsBookedAvailableAndFiveMostRecentTransactions() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             reachSignedOut()
             authenticate()
             scenario.captureDashboard("visible")
-            toggleAmounts("Hide amounts")
+            clickDescription("Hide amounts")
             await("All summary amounts masked") { amountsHidden() }
             scenario.captureDashboard("hidden")
-            toggleAmounts("Show amounts")
+            clickDescription("Show amounts")
             await("Summary revealed") { hasAmount(127_000, CurrencyCode.TRY) }
 
             // Read the rendered lazy rows through the platform, independently of the repository probe.
-            val rows = linkedSetOf<String>()
-            val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-            for (page in 0..5) {
-                automation.waitForIdle(300, 5_000)
-                val labels = dashboardNodes().mapNotNull { it.text?.toString() }
-                val changed = rows.addAll(labels)
-                if (!changed && page > 1) break
-                // Start inside the dashboard, above the bottom navigation touch targets.
-                onView(isRoot()).perform(
-                    GeneralSwipeAction(
-                        Swipe.SLOW,
-                        { floatArrayOf(it.width * 0.6f, it.height * 0.72f) },
-                        { floatArrayOf(it.width * 0.6f, it.height * 0.28f) },
-                        Press.FINGER,
-                    ),
-                )
-            }
+            val rows = readRows(0.6f)
             scenario.captureDashboard("history")
             val text = rows.joinToString(" ")
             listOf("Everyday", "Savings", "Reserve", "Travel", "Available unknown", "Fable Market", "Orbit Ferry",
@@ -160,15 +236,83 @@ class BankingSessionTest {
                 -12_500L to CurrencyCode.TRY, -500L to CurrencyCode.TRY, -100L to CurrencyCode.USD,
                 -3_500L to CurrencyCode.EUR, 100_000L to CurrencyCode.TRY,
             ).map { (minor, code) -> amount(minor, code, signed = true) }
-            val signed = rows.filter { row -> CurrencyCode.entries.any { row.startsWith("$it +") || row.startsWith("$it -") } }
+            val signed = signedAmounts(rows)
             assertTrue("Expected exactly five ordered, signed amounts, found ${signed.size}", signed == expected)
             assertTrue("Undated hold must follow the preview", !text.contains("Mica Bakery"))
         }
     }
 
     private fun amount(minor: Long, code: CurrencyCode, signed: Boolean = false): String {
-        val locale = InstrumentationRegistry.getInstrumentation().targetContext.resources.configuration.locales[0]
         return "$code ${formatMoney(Money(minor, code), locale, signed)}"
+    }
+
+    private fun signedAmounts(rows: Set<String>) = rows.filter { row ->
+        CurrencyCode.entries.any { row.startsWith("$it +") || row.startsWith("$it -") }
+    }
+
+    private fun openList() {
+        revealControl("View all")
+        click("View all")
+        awaitList()
+    }
+
+    private fun awaitList() {
+        await("Authorized account list") {
+            hasAction("Back") && !visible("Account information") &&
+                !visible("Booked balance") && (visible("Everyday") || visible("Savings"))
+        }
+        revealControl("My accounts", backwards = true)
+    }
+
+    private fun openDetails(label: String) {
+        revealControl(label)
+        click(label)
+        awaitDetails(label)
+    }
+
+    private fun awaitDetails(label: String) {
+        await("Selected account") { hasAction("Back") && visible("Demo") && visible(label) && visible("Booked balance") }
+    }
+
+    private fun hasAction(label: String) = dashboardNodes().any { it.contentDescription?.toString() == label }
+
+    private fun assertHiddenAccount() {
+        await("Hidden account amounts") { amountsHidden() }
+        val money = Regex("""(?:TRY|EUR|USD)\s[+-]?\p{Nd}""")
+        assertTrue("Unmasked account amount", dashboardNodes().none { node ->
+            money.containsMatchIn("${node.text} ${node.contentDescription}")
+        })
+    }
+
+    private fun revealControl(label: String, column: Float = listColumn, backwards: Boolean = false) {
+        repeat(6) {
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 5_000)
+            if (dashboardNodes().any { it.text?.toString() == label || it.contentDescription?.toString() == label }) return
+            swipe(column, backwards)
+        }
+        error("Could not find $label")
+    }
+
+    private fun readRows(column: Float): Set<String> {
+        val rows = linkedSetOf<String>()
+        repeat(6) { page ->
+            InstrumentationRegistry.getInstrumentation().uiAutomation.waitForIdle(300, 5_000)
+            val labels = dashboardNodes().mapNotNull { it.text?.toString() }
+            if (!rows.addAll(labels) && page > 1) return rows
+            swipe(column)
+        }
+        return rows
+    }
+
+    private fun swipe(column: Float, backwards: Boolean = false) {
+        onView(isRoot()).perform(
+            GeneralSwipeAction(
+                Swipe.SLOW,
+                { floatArrayOf(it.width * column, it.height * if (backwards) 0.28f else 0.72f) },
+                { floatArrayOf(it.width * column, it.height * if (backwards) 0.72f else 0.28f) },
+                Press.FINGER,
+            ),
+        )
     }
 
     private fun dashboardNodes(): List<AccessibilityNodeInfo> {
@@ -196,10 +340,11 @@ class BankingSessionTest {
 
     private fun assertNoDashboard() {
         assertTrue(!visible("Demo") && !visible("Welcome") && !hasAmount(127_000, CurrencyCode.TRY))
+        assertTrue(!visible("My accounts") && !visible("Everyday") && !visible("Account information"))
     }
 
-    private fun toggleAmounts(label: String) {
-        await("Amount visibility control") {
+    private fun clickDescription(label: String) {
+        await(label) {
             dashboardNodes().filter { it.contentDescription?.toString() == label }
                 .flatMap { node -> generateSequence(node) { it.parent } }
                 .firstOrNull { it.isClickable && it.isEnabled }
@@ -209,14 +354,29 @@ class BankingSessionTest {
 
     private fun ActivityScenario<MainActivity>.captureDashboard(name: String) {
         if (!collectHomeEvidence) return
+        captureAuthenticated { it.saveHomeEvidence("room-$name") }
+    }
+
+    private fun ActivityScenario<MainActivity>.captureAccounts(name: String) {
+        if (arguments.getString("accountsEvidence") != "true") return
+        captureAuthenticated { bitmap ->
+            val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+            cache.resolve("accounts-room-$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.captureAuthenticated(save: (Bitmap) -> Unit) {
         val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
         automation.waitForIdle(300, 5_000)
         var permitted = false
         onActivity { activity ->
-            permitted = activity.hasWindowFocus() && activity.window.attributes.flags and FLAG_SECURE == 0
+            permitted = activity.hasWindowFocus() && activity.lifecycle.currentState == Lifecycle.State.RESUMED &&
+                activity.window.attributes.flags and FLAG_SECURE == 0
         }
         if (permitted && visible("Home") && !visible("Sign In") && !visible("Unlock")) {
-            automation.takeScreenshot()?.saveHomeEvidence("room-$name")
+            automation.takeScreenshot()?.let(save)
         }
     }
 
@@ -260,7 +420,7 @@ class BankingSessionTest {
         click("Use demo details")
         click(action)
         await("Fresh Home with booked currency totals") {
-            visible("Home") && visible("Demo") && hasAmount(127_000, CurrencyCode.TRY) &&
+            visible("Home") && visible("Welcome") && visible("Demo") && hasAmount(127_000, CurrencyCode.TRY) &&
                 hasAmount(16_500, CurrencyCode.EUR) && hasAmount(29_900, CurrencyCode.USD)
         }
     }

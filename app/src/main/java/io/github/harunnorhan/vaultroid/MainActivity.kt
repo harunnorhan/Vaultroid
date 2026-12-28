@@ -11,7 +11,6 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.core.view.doOnPreDraw
 import androidx.lifecycle.Lifecycle
@@ -19,17 +18,16 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import dagger.hilt.android.AndroidEntryPoint
-import io.github.harunnorhan.vaultroid.banking.HomeViewModelFactory
+import io.github.harunnorhan.vaultroid.banking.BankingViewModelFactory
 import io.github.harunnorhan.vaultroid.feature.auth.SessionState
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
-import io.github.harunnorhan.vaultroid.feature.home.HomeRoute
 import io.github.harunnorhan.vaultroid.startup.StartupViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
-    @Inject internal lateinit var homeViewModelFactory: HomeViewModelFactory
+    @Inject internal lateinit var bankingViewModelFactory: BankingViewModelFactory
 
     private val signInViewModel: SignInViewModel by viewModels()
     private val startupViewModel: StartupViewModel by viewModels()
@@ -54,10 +52,8 @@ class MainActivity : ComponentActivity() {
             val startupState by startupViewModel.state.collectAsStateWithLifecycle()
             VaultroidApp(
                 auth = signInViewModel,
-                homeContent = { entry, width, session, onInteraction ->
-                    val home = remember(entry, session) { homeViewModelFactory.get(entry, session) }
-                    HomeRoute(home, width, onInteraction)
-                },
+                homeContent = null,
+                bankingFactory = bankingViewModelFactory,
                 startupState = startupState,
                 onCompleteOnboarding = startupViewModel::completeOnboarding,
                 onRetryStartup = startupViewModel::retryStartup,
