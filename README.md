@@ -25,7 +25,7 @@ Both forms exclude their fields from Android Autofill. Your keyboard and enabled
 
 ### Offline banking data
 
-The first authorized banking read for the Demo profile initializes four fictional accounts and nine transactions in one Room transaction. The repositories expose account snapshots and bounded transaction histories. Banking screens are still planned. Reopening the database preserves existing balances and transactions.
+The first authorized banking read for the Demo profile initializes four fictional accounts and nine transactions in one Room transaction. The repositories expose account snapshots and bounded transaction histories. Home shows booked totals per currency, the accounts and up to five recent transactions. An unknown available balance stays unknown. The eye button hides every amount, including the transaction amounts, until you reveal them or start a fresh session. Quick actions are unavailable in Demo. Reopening the database preserves existing balances and transactions.
 
 Room stores only synthetic banking data in `noBackupFilesDir/vaultroid.db` with its SQLite sidecars. Android excludes this directory from backup and device transfer. Session grants and authentication inputs stay in memory. Locking cancels banking access and retains fixtures. Unlock requires new observations. Process death ends access even when the database survives.
 
@@ -40,6 +40,7 @@ The [exported schema](core/database/schemas/io.github.harunnorhan.vaultroid.core
 | `:app` | Startup, onboarding storage, Hilt bindings, navigation, adaptive shell, and instrumentation tests |
 | `:feature:onboarding` | Three-page introduction |
 | `:feature:auth` | Sign In, Unlock, validation feedback and the activity-scoped Demo session |
+| `:feature:home` | Adaptive dashboard, session-bound observations, currency summaries and bounded transaction preview |
 | `:core:domain` | Pure Kotlin authentication and banking contracts, financial models and input validation |
 | `:core:data` | Stateless Kotlin Demo authentication repository and sign-in fixture |
 | `:core:database` | Room storage, synthetic banking fixtures and session-guarded account and transaction repositories |
@@ -57,9 +58,9 @@ The [exported schema](core/database/schemas/io.github.harunnorhan.vaultroid.core
 
 ## Planned architecture and features
 
-A separate `:core:model` module is deferred until features need shared models. Planned banking features include account and balance views, transaction history, and simulated transfers.
+A separate `:core:model` module is deferred until features need shared models. Planned banking features include account details, full transaction history, and simulated transfers.
 
-- **Demo** will display the local synthetic accounts and transaction histories.
+- **Demo** uses the local synthetic accounts and transaction histories.
 - **OBP Sandbox** will require explicit sandbox configuration. Configuration or connectivity problems must surface to the user without falling back to Demo.
 
 ## Build and test
@@ -75,6 +76,7 @@ Install Android SDK Platform 37.0 and Build Tools 36.0.0 through Android Studio.
   :core:database:assembleRelease :core:database:lintRelease :core:database:testReleaseUnitTest \
   :core:designsystem:assembleRelease :core:designsystem:lintRelease :core:designsystem:testReleaseUnitTest \
   :feature:auth:assembleRelease :feature:auth:lintRelease :feature:auth:testReleaseUnitTest \
+  :feature:home:assembleRelease :feature:home:lintRelease :feature:home:testReleaseUnitTest \
   :feature:onboarding:assembleRelease :feature:onboarding:lintRelease :feature:onboarding:testReleaseUnitTest
 ```
 
@@ -83,6 +85,8 @@ The first command checks the pure JVM modules independently. Both the debug qual
 ```bash
 ./gradlew :app:connectedDebugAndroidTest
 ```
+
+For focused dashboard validation, run `./gradlew :feature:home:testDebugUnitTest` and select `HomeScreenTest`, `BankingSessionTest`, `AppNavigationTest` and `AppNavigationMotionTest` in the app instrumentation suite. Use an offline test device for the Demo checks. Review `HomePreviews.kt` in the debug variant and compare the compact and expanded layouts at 1.0, 1.3 and 2.0 font scale. Keep window protection enabled.
 
 Run the database integration tests on an isolated API 37 emulator with `./gradlew :core:database:connectedDebugAndroidTest`. The app's `BankingSessionTest` covers Hilt wiring and guarded reads. To verify process death separately from recreation, keep the same debug and test APKs installed and run each probe in a new instrumentation process. Verify distinct app processes and preserve the database between invocations.
 
@@ -98,8 +102,8 @@ The [Android baseline validation](docs/android-baseline-validation.md) records t
 
 ## Android CI
 
-[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all five Android modules, plus both JVM builds and their tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
+[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all six Android modules, plus both JVM builds and their tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
 
-The manual [Android Release and Instrumentation](.github/workflows/android-verification.yml) workflow checks the app, design system, both features and both JVM modules. It verifies the unsigned app APK and R8 mapping and runs app debug instrumentation on an API 37 emulator. Run the database module's release and instrumentation checks locally as shown above.
+The manual [Android Release and Instrumentation](.github/workflows/android-verification.yml) workflow checks the app, design system, authentication, onboarding and both JVM modules. It verifies the unsigned app APK and R8 mapping and runs app debug instrumentation on an API 37 emulator. Run the Home and database release checks locally as shown above. Database instrumentation also runs locally.
 
 See the [development workflow](docs/development-workflow.md) and [security policy](SECURITY.md).

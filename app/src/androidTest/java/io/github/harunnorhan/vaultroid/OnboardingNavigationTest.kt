@@ -43,6 +43,7 @@ class OnboardingNavigationTest {
         compose.setContent {
             VaultroidApp(
                 auth = auth,
+                homeContent = testHomeContent,
                 startupState = StartupState.Onboarding(),
                 onCompleteOnboarding = { completions++ },
             )
@@ -64,7 +65,7 @@ class OnboardingNavigationTest {
     @Test
     fun incompleteOnboardingRestoresItsCurrentPage() {
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(auth = auth, startupState = StartupState.Onboarding()) }
+        restoration.setContent { VaultroidApp(auth, testHomeContent, startupState = StartupState.Onboarding()) }
 
         compose.onNodeWithContentDescription("Next").performClick()
         assertPage(2, "Security and Control.")
@@ -80,6 +81,7 @@ class OnboardingNavigationTest {
         compose.setContent {
             VaultroidApp(
                 auth = auth,
+                homeContent = testHomeContent,
                 startupState = state.value,
                 onCompleteOnboarding = {
                     completions++
@@ -113,6 +115,7 @@ class OnboardingNavigationTest {
         restoration.setContent {
             VaultroidApp(
                 auth = auth,
+                homeContent = testHomeContent,
                 startupState = if (completedAtRestore.get()) StartupState.SignedOut else StartupState.Onboarding(),
             )
         }
@@ -134,6 +137,7 @@ class OnboardingNavigationTest {
         compose.setContent {
             VaultroidApp(
                 auth = auth,
+                homeContent = testHomeContent,
                 startupState = startupState.value,
                 onRetryStartup = { startupState.value = StartupState.Onboarding() },
                 onFirstContentReady = { ready.set(true) },
@@ -159,7 +163,7 @@ class OnboardingNavigationTest {
     fun shortCompactWindowKeepsTheContentAndActionsReachableAtDoubleTextSize() {
         compose.setContent {
             TestViewport(320.dp, 240.dp) {
-                VaultroidApp(auth = auth, startupState = StartupState.Onboarding())
+                VaultroidApp(auth, testHomeContent, startupState = StartupState.Onboarding())
             }
         }
 
@@ -190,7 +194,7 @@ class OnboardingMotionTest {
 
     @Test
     fun nextUsesAnImmediatePageChangeAtZeroMotionScale() {
-        compose.setContent { VaultroidApp(auth = auth, startupState = StartupState.Onboarding()) }
+        compose.setContent { VaultroidApp(auth, testHomeContent, startupState = StartupState.Onboarding()) }
         compose.onNodeWithText("Modern Banking Experience.").assertIsDisplayed()
 
         compose.mainClock.autoAdvance = false

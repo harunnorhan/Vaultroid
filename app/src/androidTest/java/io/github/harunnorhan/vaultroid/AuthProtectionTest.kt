@@ -57,7 +57,7 @@ class AuthProtectionTest {
         // Start with a window that never showed Sign In. A retained secure flag cannot mask a missing lock request.
         compose.runOnUiThread { auth.submit(DemoAuthFixture.email, DemoAuthFixture.password) }
         val restoration = StateRestorationTester(compose)
-        restoration.setContent { VaultroidApp(auth) }
+        restoration.setContent { VaultroidApp(auth, testHomeContent) }
         compose.onNodeWithText("Profile").assertExists()
         compose.runOnIdle {
             assertFalse(host.window.attributes.flags and FLAG_SECURE != 0)
@@ -87,7 +87,7 @@ class AuthProtectionTest {
     fun protectionCoversEmptyFormPasteRevealClearAndFill() {
         val host = compose.activity
         compose.setContent {
-            CompositionLocalProvider(LocalClipboard provides SyntheticClipboard) { VaultroidApp(auth) }
+            CompositionLocalProvider(LocalClipboard provides SyntheticClipboard) { VaultroidApp(auth, testHomeContent) }
         }
         compose.onNodeWithTag("auth_identifier").assertExists()
         assertSecure(host)
@@ -108,7 +108,7 @@ class AuthProtectionTest {
     fun leavingSignInPreservesPreexistingProtectionAndLaterWindowFlags() {
         val host = compose.activity
         compose.runOnUiThread { host.window.addFlags(FLAG_SECURE) }
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         fill()
         compose.runOnUiThread { host.window.addFlags(FLAG_KEEP_SCREEN_ON) }
         signIn()
@@ -124,7 +124,7 @@ class AuthProtectionTest {
     fun replacingTheFormDisarmsThePreviousInstancesPendingRelease() {
         val host = compose.activity
         val instance = mutableIntStateOf(0)
-        compose.setContent { key(instance.intValue) { VaultroidApp(auth) } }
+        compose.setContent { key(instance.intValue) { VaultroidApp(auth, testHomeContent) } }
         fill()
         compose.runOnIdle { instance.intValue++ }
         compose.onNodeWithTag("auth_identifier").assertExists()
@@ -140,7 +140,7 @@ class AuthProtectionTest {
     fun unavailableReplacementDrawKeepsProtectionWhenTheWindowBecomesVisibleAgain() {
         val host = compose.activity
         val form = compose.runOnUiThread {
-            ComposeView(host).apply { setContent { VaultroidApp(auth) } }.also { host.setContentView(it) }
+            ComposeView(host).apply { setContent { VaultroidApp(auth, testHomeContent) } }.also { host.setContentView(it) }
         }
         fill()
         assertSecure(host)
@@ -158,7 +158,7 @@ class AuthProtectionTest {
     @Test
     fun losingWindowFocusWithoutPausingRemasksAndRetainsTheForm() {
         val host = compose.activity
-        compose.setContent { VaultroidApp(auth) }
+        compose.setContent { VaultroidApp(auth, testHomeContent) }
         fill()
         reveal()
         val identifier = compose.onNodeWithTag("auth_identifier")

@@ -6,9 +6,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.rememberNavController
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
+import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
+import io.github.harunnorhan.vaultroid.feature.auth.DemoSession
 import io.github.harunnorhan.vaultroid.feature.auth.SessionState
 import io.github.harunnorhan.vaultroid.feature.auth.SignInScreen
 import io.github.harunnorhan.vaultroid.feature.auth.SignInViewModel
@@ -19,9 +22,17 @@ import io.github.harunnorhan.vaultroid.startup.StartupState
 
 private const val PROTECTED_NAVIGATION_STATE = "protectedNavigation"
 
+internal typealias HomeContent = @Composable (
+    entry: NavBackStackEntry,
+    width: VaultroidWidth,
+    session: DemoSession,
+    onInteraction: () -> Boolean,
+) -> Unit
+
 @Composable
 internal fun VaultroidApp(
     auth: SignInViewModel,
+    homeContent: HomeContent,
     modifier: Modifier = Modifier,
     startupState: StartupState = StartupState.SignedOut,
     onCompleteOnboarding: () -> Unit = {},
@@ -37,10 +48,12 @@ internal fun VaultroidApp(
             navigationState.SaveableStateProvider(PROTECTED_NAVIGATION_STATE) {
                 // Even a revoke and re-grant within one frame must start with fresh tabs.
                 key(generation) {
+                    val interact = { auth.interact(generation) }
                     ProtectedShell(
                         navController = rememberNavController(),
-                        onInteraction = { auth.interact(generation) },
-                        onLogout = { if (auth.interact(generation)) auth.revoke() },
+                        onInteraction = interact,
+                        onLogout = { if (interact()) auth.revoke() },
+                        homeContent = { entry, width -> homeContent(entry, width, session.session, interact) },
                         modifier = modifier,
                     )
                 }

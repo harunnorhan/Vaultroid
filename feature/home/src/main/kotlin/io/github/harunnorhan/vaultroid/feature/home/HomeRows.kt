@@ -1,0 +1,244 @@
+package io.github.harunnorhan.vaultroid.feature.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import io.github.harunnorhan.vaultroid.core.designsystem.component.VaultroidCard
+import io.github.harunnorhan.vaultroid.core.designsystem.icon.VaultroidIcons
+import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidColors
+import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
+import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode
+import io.github.harunnorhan.vaultroid.core.domain.banking.Money
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionCategory
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionDirection
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
+import java.time.ZoneId
+
+@Composable
+internal fun Amount(
+    money: Money,
+    visible: Boolean,
+    style: TextStyle,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    signed: Boolean = false,
+    description: String? = null,
+) {
+    val code = money.currency.name
+    // Never compose the original text under a mask. Layout results and both semantics trees
+    // must be free of financial amounts while the dashboard is hidden.
+    if (visible) {
+        val locale = LocalConfiguration.current.locales[0]
+        val number = remember(money, locale, signed) { formatMoney(money, locale, signed) }
+        Text(
+            text = "$code $number",
+            modifier = modifier.width(IntrinsicSize.Max).semantics { if (description != null) stateDescription = description },
+            style = style,
+            color = color,
+        )
+    } else {
+        val mask = stringResource(R.string.home_mask_description)
+        Text(
+            text = "$code ••••••",
+            modifier = modifier.clearAndSetSemantics { contentDescription = "$code, $mask" },
+            style = style,
+            color = color,
+        )
+    }
+}
+
+@Composable
+internal fun AccountCard(account: AccountRow, visible: Boolean) {
+    VaultroidCard(
+        Modifier.fillMaxWidth().testTag("home_account_row").semantics(mergeDescendants = true) {}
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, MaterialTheme.shapes.large),
+    ) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val narrow = maxWidth < 244.dp * LocalDensity.current.fontScale
+            val labelStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium)
+            Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    CurrencyBadge(account.booked.currency)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
+                        Text(account.label, style = labelStyle)
+                        if (!narrow) AccountBalances(account, visible)
+                    }
+                }
+                // In a constrained row the amount needs the whole card width.
+                if (narrow) AccountBalances(account, visible)
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurrencyBadge(currency: CurrencyCode) {
+    val symbol = when (currency) {
+        CurrencyCode.TRY -> "₺"
+        CurrencyCode.USD -> "$"
+        CurrencyCode.EUR -> "€"
+        CurrencyCode.JPY -> "¥"
+        CurrencyCode.KWD -> null
+    }
+    val primary = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.size(VaultroidSpacing.D48).clearAndSetSemantics {}
+            .background(primary.copy(alpha = 0.05f), CircleShape)
+            .border(1.dp, primary.copy(alpha = 0.20f), CircleShape),
+        contentAlignment = Alignment.Center,
+    ) {
+        if (symbol != null && LocalDensity.current.fontScale <= 1.3f) {
+            Text(symbol, style = MaterialTheme.typography.headlineSmall, color = primary)
+        } else {
+            Icon(painterResource(VaultroidIcons.Wallet), contentDescription = null, tint = primary)
+        }
+    }
+}
+
+@Composable
+private fun AccountBalances(account: AccountRow, visible: Boolean) {
+    Amount(
+        account.booked,
+        visible,
+        MaterialTheme.typography.titleLarge,
+        description = stringResource(R.string.home_booked_amount),
+    )
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    val style = MaterialTheme.typography.bodyMedium
+    val available = account.available
+    if (available == null) {
+        Text(stringResource(R.string.home_available_unknown), style = style, color = secondary)
+    } else {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
+            Text(stringResource(R.string.home_available), style = style, color = secondary)
+            Amount(available, visible, style, color = secondary)
+        }
+    }
+}
+
+@Composable
+internal fun TransactionItem(transaction: TransactionRow, visible: Boolean) {
+    val direction = when (transaction.direction) {
+        TransactionDirection.Incoming -> R.string.home_incoming
+        TransactionDirection.Outgoing -> R.string.home_outgoing
+        TransactionDirection.Neutral -> R.string.home_neutral
+    }
+    val icon = when (transaction.category) {
+        TransactionCategory.Purchase -> VaultroidIcons.Shopping
+        TransactionCategory.Transfer -> VaultroidIcons.Transfer
+        TransactionCategory.Fee -> VaultroidIcons.Receipt
+        TransactionCategory.Unknown -> VaultroidIcons.Account
+    }
+    Column(Modifier.fillMaxWidth().testTag("home_transaction_row").semantics(mergeDescendants = true) {}) {
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = VaultroidSpacing.D12)) {
+            val stacked = maxWidth < 320.dp * LocalDensity.current.fontScale
+            Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12)) {
+                    Box(
+                        Modifier.size(VaultroidSpacing.D48)
+                            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(painterResource(icon), contentDescription = null)
+                    }
+                    TransactionDetails(transaction, Modifier.weight(1f))
+                    if (!stacked) TransactionAmount(transaction, visible, direction, Modifier.weight(0.85f))
+                }
+                if (stacked) {
+                    TransactionAmount(transaction, visible, direction, Modifier.align(Alignment.End))
+                }
+            }
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+    }
+}
+
+@Composable
+private fun TransactionAmount(transaction: TransactionRow, visible: Boolean, direction: Int, modifier: Modifier) {
+    Amount(
+        money = transaction.amount,
+        visible = visible,
+        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End),
+        modifier = modifier,
+        color = if (visible && transaction.direction == TransactionDirection.Incoming) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurface
+        },
+        signed = true,
+        description = stringResource(direction),
+    )
+}
+
+@Composable
+private fun TransactionDetails(transaction: TransactionRow, modifier: Modifier) {
+    val category = stringResource(
+        when (transaction.category) {
+            TransactionCategory.Transfer -> R.string.home_transfer
+            TransactionCategory.Fee -> R.string.home_fee
+            TransactionCategory.Purchase -> R.string.home_purchase
+            TransactionCategory.Unknown -> R.string.home_uncategorized
+        },
+    )
+    val status = when (transaction.status) {
+        TransactionStatus.Booked -> R.string.home_booked
+        TransactionStatus.Pending -> R.string.home_pending
+        TransactionStatus.Unknown -> R.string.home_unknown_status
+    }
+    val merchant = transaction.merchant?.takeIf { it.isNotBlank() }
+    val detail = MaterialTheme.typography.labelSmall
+    val secondary = MaterialTheme.colorScheme.onSurfaceVariant
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
+        Text(merchant ?: category, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
+            if (merchant != null) Text(category, style = detail, color = secondary)
+            Text(
+                text = stringResource(status),
+                style = detail,
+                color = if (transaction.status == TransactionStatus.Booked) secondary else VaultroidColors.Warning,
+            )
+        }
+        transaction.bookedAt?.let { instant ->
+            val locale = LocalConfiguration.current.locales[0]
+            val zone = ZoneId.systemDefault()
+            val date = remember(instant, locale, zone) { formatBookingTime(instant, locale, zone) }
+            Text(date, style = detail, color = secondary)
+        }
+    }
+}
