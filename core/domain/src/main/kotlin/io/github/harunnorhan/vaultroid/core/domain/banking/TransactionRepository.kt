@@ -23,4 +23,23 @@ interface TransactionRepository {
 
     /** Look up the transaction only within the bank and account identified by [id]. */
     suspend fun getTransaction(id: TransactionId): BankingResult<Transaction>
+
+    /**
+     * Signals initial readiness and subsequent account or transaction invalidations for this grant.
+     * Discard prior pages, cursors and pending reads on each signal. Never reuse them on a new grant.
+     */
+    fun observeHistoryChanges(): Flow<BankingResult<Unit>>
+
+    /**
+     * Reads one bounded snapshot. Order by booking instant descending (undated last), then raw
+     * transaction, bank and account strings ascending. A cursor is exclusive and query-specific.
+     * Separate pages are not a database snapshot. A missing or inaccessible account is NotFound.
+     *
+     * @throws IllegalArgumentException for a mismatched cursor or a page size outside 1..50.
+     */
+    suspend fun getHistoryPage(
+        query: TransactionHistoryQuery,
+        after: TransactionHistoryCursor? = null,
+        pageSize: Int = 30,
+    ): BankingResult<TransactionHistoryPage>
 }

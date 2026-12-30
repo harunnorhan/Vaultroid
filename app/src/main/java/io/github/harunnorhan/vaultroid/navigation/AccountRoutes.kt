@@ -14,26 +14,28 @@ internal data object AccountList
 /** Only the two opaque parts of the lookup key travel with the destination. */
 @Serializable
 internal data class AccountDetails(val bank: String, val account: String) {
-    constructor(id: AccountId) : this(encode(id.bankId), encode(id.value))
+    constructor(id: AccountId) : this(encodeRoutePart(id.bankId), encodeRoutePart(id.value))
 
-    fun accountId(): AccountId? {
-        val bankId = decode(bank) ?: return null
-        val value = decode(account) ?: return null
-        return AccountId(bankId, value)
-    }
+    fun accountId(): AccountId? = decodeRouteAccount(bank, account)
 
     override fun toString() = "AccountDetails(redacted)"
 }
 
+internal fun decodeRouteAccount(bank: String, account: String): AccountId? {
+    val bankId = decodeRoutePart(bank) ?: return null
+    val value = decodeRoutePart(account) ?: return null
+    return AccountId(bankId, value)
+}
+
 // Encode UTF-16 code units directly. UTF-8 conversion would replace isolated surrogates.
 // The prefix also keeps the Navigation string sentinel "null" out of the representation.
-private fun encode(value: String): String {
+internal fun encodeRoutePart(value: String): String {
     val buffer = ByteBuffer.allocate(value.length * Char.SIZE_BYTES)
     buffer.asCharBuffer().put(value)
     return "_" + Base64.getUrlEncoder().withoutPadding().encodeToString(buffer.array())
 }
 
-private fun decode(part: String): String? {
+internal fun decodeRoutePart(part: String): String? {
     if (!part.startsWith('_')) return null
     val bytes = try {
         Base64.getUrlDecoder().decode(part.substring(1))
@@ -42,5 +44,5 @@ private fun decode(part: String): String? {
     }
     if (bytes.size % Char.SIZE_BYTES != 0) return null
     val value = ByteBuffer.wrap(bytes).asCharBuffer().toString()
-    return value.takeIf { it.isNotBlank() && encode(it) == part }
+    return value.takeIf { it.isNotBlank() && encodeRoutePart(it) == part }
 }

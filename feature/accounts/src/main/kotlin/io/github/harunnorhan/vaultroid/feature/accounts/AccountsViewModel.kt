@@ -54,6 +54,7 @@ class AccountsViewModel(
     private var nextKey = 0L
     private var accountJob: Job? = null
     private var activeGrant: FinancialGrant? = grant
+    private var observing = true
     private val watcher = viewModelScope.launch(start = CoroutineStart.LAZY) {
         // Repository cancellation alone does not revoke previously published UI, especially offscreen.
         grant.awaitInvalidation()
@@ -65,7 +66,19 @@ class AccountsViewModel(
         if (activeGrant != null) observeAccounts()
     }
 
-    fun canRender() = activeGrant?.isActive() == true
+    fun canRender() = observing && activeGrant?.isActive() == true
+
+    /** Transactions may cover this graph without popping it. Keep only the original grant watcher. */
+    fun setActive(active: Boolean) {
+        if (activeGrant == null || active == observing) return
+        observing = active
+        if (active) {
+            observeAccounts()
+        } else {
+            stopObservations()
+            mutableState.value = AccountsUiState()
+        }
+    }
 
     internal fun canRender(snapshot: AccountsUiState) = canRender() && state.value == snapshot
 
@@ -78,6 +91,13 @@ class AccountsViewModel(
         val id = accountKeys.entries.firstOrNull { it.value == key }?.key ?: return null
         val account = members[id] ?: return null
         return id.takeIf { activeGrant?.owns(account) == true }
+    }
+
+    internal fun transactionIdFor(key: Long): TransactionId? {
+        val details = state.value.details
+        if (details.status != AccountsStatus.Ready || details.historyStatus != AccountsStatus.Ready) return null
+        val id = accountId(details.account?.key ?: return null) ?: return null
+        return selection?.keys?.entries?.firstOrNull { it.value == key && it.key.accountId == id }?.key
     }
 
     fun showList() {
@@ -139,8 +159,8 @@ class AccountsViewModel(
         currentCoroutineContext().ensureActive()
         val current = activeGrant?.isCurrent() ?: return false
         currentCoroutineContext().ensureActive()
-        if (!current || !canRender()) deactivate()
-        return activeGrant != null
+        if (!current || activeGrant?.isActive() != true) deactivate()
+        return canRender()
     }
 
     private fun observeAccounts() {
@@ -284,17 +304,23 @@ class AccountsViewModel(
     fun deactivate() {
         if (activeGrant == null) return
         activeGrant = null
+        stopObservations()
         mutableState.value = AccountsUiState(
             AccountListUiState(AccountsStatus.Invalidated),
             AccountDetailsUiState(AccountsStatus.Invalidated),
         )
+        watcher.cancel()
+    }
+
+    private fun stopObservations() {
+        observing = false
+        val previous = accountJob
+        accountJob = null
         selection?.clearHistory()
         selection = null
         members = emptyMap()
         accountKeys.clear()
-        accountJob?.cancel()
-        accountJob = null
-        watcher.cancel()
+        previous?.cancel()
     }
 
     override fun onCleared() = deactivate()

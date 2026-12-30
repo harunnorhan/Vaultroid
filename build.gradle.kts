@@ -39,5 +39,8 @@ tasks.register("qualityCheck") {
         ":feature:onboarding:assembleDebug",
         ":feature:onboarding:lintDebug",
         ":feature:onboarding:testDebugUnitTest",
+        ":feature:transactions:assembleDebug",
+        ":feature:transactions:lintDebug",
+        ":feature:transactions:testDebugUnitTest",
     )
 }

@@ -6,6 +6,7 @@ import androidx.compose.ui.Modifier
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 
 @Composable
 fun HomeRoute(
@@ -16,6 +17,8 @@ fun HomeRoute(
     onToggleAmounts: () -> Unit,
     onViewAll: () -> Unit,
     onAccount: (AccountId) -> Unit,
+    onViewAllTransactions: () -> Unit,
+    onTransaction: (TransactionId) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -30,6 +33,12 @@ fun HomeRoute(
         onViewAll = { if (onInteraction()) onViewAll() },
         onAccount = { key ->
             if (onInteraction()) viewModel.accountIdFor(key)?.let(onAccount)
+        },
+        onViewAllTransactions = {
+            if (viewModel.canRender(snapshot) && onInteraction()) onViewAllTransactions()
+        },
+        onTransaction = { key ->
+            if (viewModel.canRender(snapshot) && onInteraction()) viewModel.transactionIdFor(key)?.let(onTransaction)
         },
         modifier = modifier,
     )

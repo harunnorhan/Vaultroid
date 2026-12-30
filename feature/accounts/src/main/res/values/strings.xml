@@ -21,6 +21,7 @@
     <string name="accounts_disabled">Quick actions and IBANs are unavailable in Demo.</string>
     <string name="accounts_transactions">Transactions</string>
     <string name="accounts_recent">Recent transactions</string>
+    <string name="accounts_view_all_transactions">View all transactions</string>
     <string name="accounts_loading">Loading accounts</string>
     <string name="accounts_history_loading">Loading transactions</string>
     <string name="accounts_unselected">Select an account</string>

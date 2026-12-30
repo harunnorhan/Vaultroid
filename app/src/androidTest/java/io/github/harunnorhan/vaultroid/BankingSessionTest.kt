@@ -1,8 +1,12 @@
 package io.github.harunnorhan.vaultroid
 
+import android.app.UiAutomation
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.Build
+import android.os.Bundle
 import android.os.SystemClock
+import android.util.Log
 import android.view.WindowManager.LayoutParams.FLAG_SECURE
 import android.view.accessibility.AccessibilityNodeInfo
 import androidx.lifecycle.Lifecycle
@@ -21,6 +25,7 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryQuery
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.financialui.formatBookingTime
 import io.github.harunnorhan.vaultroid.core.financialui.formatMoney
@@ -63,6 +68,8 @@ class BankingSessionTest {
             if (processProbe) {
                 check(arguments.getString("waitForActivitiesToComplete") == "false")
                 openDetails("Everyday")
+                openTransaction("Fable Market", detailColumn)
+                Log.i("HistoryProbe", "before process exit pid=" + android.os.Process.myPid())
                 scenario.moveToState(Lifecycle.State.CREATED)
                 leaveForProcessExit = true
             }
@@ -73,7 +80,10 @@ class BankingSessionTest {
 
     @Test
     fun freshProcessRequiresAuthentication() {
-        if (processProbe) assertTrue(database.isFile)
+        if (processProbe) {
+            assertTrue(database.isFile)
+            Log.i("HistoryProbe", "after restart pid=" + android.os.Process.myPid())
+        }
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             reachSignedOut()
             assertNoProtectedDestinations()
@@ -103,6 +113,9 @@ class BankingSessionTest {
             assertHiddenAccount()
             val recreated = scenario.banking()
             recreated.assertFixtures()
+            openTransaction("Fable Market", detailColumn)
+            assertHiddenAccount()
+            val historyBeforeLock = recreated.transactions().observeHistoryChanges()
             val beforeLock = recreated.accounts().observeAccounts()
 
             scenario.moveToState(Lifecycle.State.CREATED)
@@ -114,6 +127,7 @@ class BankingSessionTest {
             recreated.assertDenied()
             authenticate("Unlock")
             beforeLock.assertExpired()
+            historyBeforeLock.assertExpired()
             recreated.assertFixtures()
 
             val beforeLogout = recreated.transactions().observeTransactions(everyday, 1)
@@ -128,6 +142,8 @@ class BankingSessionTest {
             openList()
             assertHiddenAccount()
             openDetails("Savings")
+            assertHiddenAccount()
+            openHistory()
             assertHiddenAccount()
             click("Profile")
             click("Log out")
@@ -242,6 +258,129 @@ class BankingSessionTest {
         }
     }
 
+    @Test
+    fun transactionHistoryAndDetailsUseAuthorizedRoomData() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            reachSignedOut()
+            authenticate()
+            val banking = scenario.banking()
+            banking.assertFixtures()
+            scenario.captureDashboard("origin")
+            openHistory()
+            await("All-account history") { visible("Fable Market") && visible("Fee") }
+            scenario.captureTransactions("history")
+            openTransaction("Fable Market")
+            await("Outgoing details") {
+                visible("Outgoing") && visible("Booked") && hasAmount(-12_500, CurrencyCode.TRY)
+            }
+            scenario.captureTransactions("outgoing")
+            if (arguments.getString("rotationProbe") == "true") scenario.verifyRotation()
+            clickDescription("Hide amounts")
+            assertHiddenAccount()
+            scenario.captureTransactions("hidden")
+            pressBack()
+            await("Return to hidden history") { hasAction("Filters") && !visible("Status") }
+            assertHiddenAccount()
+            clickDescription("Show amounts")
+            await("History revealed") { hasAmount(-12_500, CurrencyCode.TRY) }
+            search("oRbit")
+            await("Literal merchant search") {
+                hasAction("Clear search") && visible("End of history") && visible("Orbit Ferry") && !visible("Fable Market")
+            }
+            scenario.captureTransactions("search")
+            search("no such merchant")
+            await("No matching merchant") { visible("No matching transactions") }
+            scenario.captureTransactions("no-match")
+            clickDescription("Clear search")
+            await("Clear search") { visible("Fable Market") }
+            clickDescription("Filters")
+            await("Filter editor") { visible("Apply") && visible("Reset") }
+            scenario.captureTransactions("filters")
+            revealControl("Incoming")
+            click("Incoming")
+            await("Incoming selected in draft") {
+                dashboardNodes().filter { it.text?.toString() == "Incoming" }
+                    .any { node -> generateSequence(node) { it.parent }.any { it.isSelected || it.checkedOption() } }
+            }
+            click("Apply")
+            await("Committed direction") {
+                hasAction("Filters") && !visible("Apply") && visible("Transfer") && visible("Reset") && !visible("Fable Market")
+            }
+            scenario.captureTransactions("filtered")
+            openTransaction("Transfer")
+            await("Incoming details") { visible("Incoming") && visible("Booked") }
+            scenario.captureTransactions("incoming")
+            pressBack()
+            await("Retained direction") { visible("Reset") && !visible("Status") && visible("Transfer") }
+            click("Reset")
+            await("Reset history") { visible("Fable Market") }
+            pressBack()
+            await("Home origin") { !hasAction("Back") && visible("Home") }
+            revealControl("Everyday", backwards = true)
+            openDetails("Everyday")
+            scenario.captureAccounts("origin")
+            openHistory()
+            await("Everyday history") { visible("Fable Market") && visible("Everyday · TRY") }
+            scenario.captureTransactions("account")
+            val rows = readRows(listColumn)
+            assertTrue("Only the selected account", "Mica Bakery" in rows && "Orbit Ferry" !in rows)
+            openTransaction("Mica Bakery")
+            await("Undated pending purchase") { visible("Pending") && visible("Booking date unavailable") }
+            scenario.captureTransactions("pending")
+            pressBack()
+            await("History origin") { visible("Transaction history") && !visible("Status") }
+            pressBack()
+            awaitDetails("Everyday")
+        }
+    }
+
+    // Opt in only on an isolated emulator with its default, unlocked orientation.
+    private fun ActivityScenario<MainActivity>.verifyRotation() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val automation = instrumentation.uiAutomation
+        fun orientation() = instrumentation.targetContext.resources.configuration.orientation
+        val initial = orientation()
+        try {
+            check(automation.setRotation(UiAutomation.ROTATION_FREEZE_90))
+            await("Selection after rotation") {
+                orientation() != initial && visible("Transaction details") && visible("Fable Market")
+            }
+            captureTransactions(if (initial == Configuration.ORIENTATION_PORTRAIT) "landscape" else "portrait")
+        } finally {
+            automation.setRotation(UiAutomation.ROTATION_UNFREEZE)
+        }
+        await("Restored detail selection") {
+            orientation() == initial && visible("Transaction details") && visible("Fable Market") && visible("Status")
+        }
+    }
+
+    private fun AccessibilityNodeInfo.checkedOption(): Boolean =
+        if (Build.VERSION.SDK_INT >= 36) checked == AccessibilityNodeInfo.CHECKED_STATE_TRUE
+        else @Suppress("DEPRECATION") isChecked
+
+    private fun search(input: String) {
+        val arguments = Bundle().apply {
+            putCharSequence(AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE, input)
+        }
+        await("Editable transaction search") {
+            dashboardNodes().firstOrNull { it.isEditable }?.performAction(
+                AccessibilityNodeInfo.ACTION_SET_TEXT, arguments,
+            ) == true
+        }
+    }
+
+    private fun openTransaction(label: String, column: Float = listColumn) {
+        revealControl(label, column)
+        click(label)
+        await("Transaction details") { visible("Transaction details") && visible("Demo") && visible("Status") }
+    }
+
+    private fun openHistory() {
+        revealControl("View all transactions", detailColumn)
+        click("View all transactions")
+        await("Authorized history") { visible("Transaction history") && hasAction("Filters") }
+    }
+
     private fun amount(minor: Long, code: CurrencyCode, signed: Boolean = false): String {
         return "$code ${formatMoney(Money(minor, code), locale, signed)}"
     }
@@ -339,6 +478,7 @@ class BankingSessionTest {
     }
 
     private fun assertNoDashboard() {
+        assertTrue(!visible("Transaction history") && !visible("Transaction details"))
         assertTrue(!visible("Demo") && !visible("Welcome") && !hasAmount(127_000, CurrencyCode.TRY))
         assertTrue(!visible("My accounts") && !visible("Everyday") && !visible("Account information"))
     }
@@ -362,6 +502,16 @@ class BankingSessionTest {
         captureAuthenticated { bitmap ->
             val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
             cache.resolve("accounts-room-$name.png").outputStream().use {
+                check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+        }
+    }
+
+    private fun ActivityScenario<MainActivity>.captureTransactions(name: String) {
+        if (arguments.getString("transactionsEvidence") != "true") return
+        captureAuthenticated { bitmap ->
+            val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+            cache.resolve("transactions-room-$name.png").outputStream().use {
                 check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
             }
         }
@@ -397,6 +547,8 @@ class BankingSessionTest {
             assertEquals(denied, accounts().getAccount(everyday))
             assertEquals(denied, transactions().observeTransactions(everyday, 1).first())
             assertEquals(denied, transactions().getTransaction(transaction))
+            assertEquals(denied, transactions().getHistoryPage(TransactionHistoryQuery()))
+            assertEquals(denied, transactions().observeHistoryChanges().first())
         }
     }
 
@@ -407,6 +559,9 @@ class BankingSessionTest {
             assertEquals(snapshot.single { it.id == everyday }, accounts().getAccount(everyday).success())
             val history = snapshot.flatMap { transactions().observeTransactions(it.id, 10).first().success() }
             assertEquals(9, history.size)
+            val page = transactions().getHistoryPage(TransactionHistoryQuery()).success()
+            assertEquals(history.toSet(), page.transactions.toSet())
+            assertEquals(null, page.next)
             assertEquals(history.single { it.id == transaction }, transactions().getTransaction(transaction).success())
         }
     }

@@ -11,6 +11,7 @@
     <string name="home_accounts">My accounts</string>
     <string name="home_view_all">View all</string>
     <string name="home_transactions">Recent transactions</string>
+    <string name="home_view_all_transactions">View all transactions</string>
     <string name="home_loading_accounts">Loading accounts</string>
     <string name="home_loading_transactions">Loading transactions</string>
     <string name="home_no_accounts">No accounts yet</string>
