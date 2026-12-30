@@ -55,5 +55,5 @@
     <string name="transactions_details_missing_hint">Return to the previous screen to see the latest activity.</string>
     <string name="transactions_details_failure">Couldn’t load transaction details. Try again.</string>
     <string name="transactions_no_booking">Booking date unavailable</string>
-    <string name="transactions_no_receipt">Receipts are unavailable in Demo.</string>
+    <string name="transactions_no_receipt">For completed internal Demo transfers, find receipts in Home → Transfer → Transfer activity.</string>
 </resources>

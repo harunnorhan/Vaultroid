@@ -3,7 +3,7 @@ package io.github.harunnorhan.vaultroid.feature.home
 import androidx.lifecycle.viewModelScope
 import io.github.harunnorhan.vaultroid.core.domain.banking.Account
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
-import io.github.harunnorhan.vaultroid.core.domain.banking.AccountRepository
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingPreview
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
@@ -60,7 +60,7 @@ class HomeViewModelTest {
         Dispatchers.resetMain()
     }
 
-    private fun model(access: Grant = grant, active: Boolean = true) = HomeViewModel(banking, banking, access).also {
+    private fun model(access: Grant = grant, active: Boolean = true) = HomeViewModel(banking, access).also {
         models.add(it)
         it.setActive(active)
     }
@@ -69,15 +69,14 @@ class HomeViewModelTest {
     fun onlyTheActiveDashboardObservesAndReconcilesNewMembershipOnReturn() = runTest {
         val home = model(active = false)
         runCurrent()
-        assertTrue(banking.accounts.isEmpty())
+        assertTrue(banking.previews.isEmpty())
         home.setActive(true)
         home.setActive(true)
         runCurrent()
-        val old = banking.accounts.single()
+        val old = banking.previews.single()
         old.send(Success(listOf(first, second)))
         runCurrent()
-        val history = banking.history(first)
-        history.send(Failure.Unavailable)
+        old.update(first, Failure.Unavailable)
         val previous = home.state.value
         val oldKey = previous.accounts.first().key
         assertEquals(first.id, home.accountIdFor(oldKey))
@@ -87,28 +86,24 @@ class HomeViewModelTest {
         runCurrent()
         assertFalse(home.canRender(previous))
         assertTrue(old.cancelled)
-        assertTrue(banking.transactions.all { it.second.cancelled })
         assertNull(home.accountIdFor(oldKey))
         old.send(Success(listOf(first)))
-        history.send(Success(listOf(entry(first))))
+        old.update(first, Success(listOf(entry(first))))
         assertEquals(HomeUiState(), home.state.value)
 
         home.setActive(true)
         runCurrent()
-        assertEquals(2, banking.accounts.size)
-        assertEquals(2, banking.transactions.size)
-        banking.accounts.last().send(Success(listOf(second)))
+        assertEquals(2, banking.previews.size)
+        banking.previews.last().send(Success(listOf(second)))
         runCurrent()
-        assertEquals(3, banking.transactions.size)
         old.send(Failure.Unauthorized)
-        history.send(Success(listOf(entry(first))))
+        old.update(first, Success(listOf(entry(first))))
         home.retry(previous)
         runCurrent()
         val current = home.state.value
         assertTrue(current.transactions.isEmpty())
         assertEquals(second.id, home.accountIdFor(current.accounts.single().key))
         assertNull(home.accountIdFor(oldKey))
-        assertEquals(3, banking.transactions.size)
     }
 
     @Test
@@ -125,13 +120,13 @@ class HomeViewModelTest {
         expired.setActive(true)
         runCurrent()
         assertCleared(expired)
-        assertEquals(1, banking.accounts.size)
+        assertEquals(1, banking.previews.size)
     }
 
     @Test
     fun cardKeysIdentifyTheFullAccountAndNeverResolveMissingReaddedOrForeignSnapshots() = runTest {
         val home = populated()
-        val accounts = banking.accounts.single()
+        val accounts = banking.previews.single()
         val firstKey = home.state.value.accounts.first().key
         val secondKey = home.state.value.accounts.last().key
         accounts.send(Success(listOf(second.copy(label = first.label), first)))
@@ -154,31 +149,29 @@ class HomeViewModelTest {
         val home = model()
         assertEquals(HomeUiState(), home.state.value)
         runCurrent()
-        val accounts = banking.accounts.single()
+        val accounts = banking.previews.single()
         accounts.send(Success(emptyList()))
         assertEquals(SectionState.Ready, home.state.value.accountState)
         assertTrue(home.state.value.totals.isEmpty())
-        assertTrue(banking.transactions.isEmpty())
+        assertEquals(SectionState.Ready, home.state.value.historyState)
         accounts.send(Success(listOf(first)))
         runCurrent()
-        assertEquals(SectionState.Loading, home.state.value.historyState)
+        assertEquals(SectionState.Ready, home.state.value.historyState)
         assertEquals(first.bookedBalance, home.state.value.totals.single().amount)
-        banking.history(first).send(Success(emptyList()))
+        banking.previews.last().update(first, Success(emptyList()))
         assertEquals(SectionState.Ready, home.state.value.historyState)
         assertTrue(home.state.value.transactions.isEmpty())
     }
 
     @Test
-    fun balanceAndLabelUpdatesKeepCollectorsAndKeysWhileRemovedAccountsLoseTheirRows() = runTest {
+    fun balanceAndLabelUpdatesKeepOneCollectorAndKeysWhileRemovedAccountsLoseTheirRows() = runTest {
         val home = populated()
         val initial = home.state.value
-        val accounts = banking.accounts.single()
-        val old = banking.history(first)
+        val accounts = banking.previews.single()
         val updated = first.copy(label = "Updated", bookedBalance = Money(600, TRY))
         accounts.send(Success(listOf(second, updated)))
         runCurrent()
         val refreshed = home.state.value
-        assertEquals(2, banking.transactions.size)
         assertEquals(initial.accounts.first().key, refreshed.accounts.last().key)
         assertEquals("Updated", refreshed.accounts.last().label)
         assertEquals(Money(1_100, TRY), refreshed.totals.single().amount)
@@ -186,16 +179,14 @@ class HomeViewModelTest {
         assertEquals(2, refreshed.transactions.map { it.key }.distinct().size)
         accounts.send(Success(listOf(second)))
         runCurrent()
-        assertTrue(old.cancelled)
-        assertFalse(banking.history(second).cancelled)
+        assertFalse(accounts.cancelled)
+        assertEquals(1, banking.previews.size)
         assertEquals("Savings", home.state.value.transactions.single().merchant)
         accounts.send(Success(listOf(first, second)))
         runCurrent()
-        assertEquals(3, banking.transactions.size)
-        old.send(Success(listOf(entry(first))))
         assertEquals("Savings", home.state.value.transactions.single().merchant)
-        assertEquals(SectionState.Loading, home.state.value.historyState)
-        banking.history(first).send(Success(listOf(entry(first))))
+        assertEquals(SectionState.Ready, home.state.value.historyState)
+        banking.previews.last().update(first, Success(listOf(entry(first))))
         assertEquals(SectionState.Ready, home.state.value.historyState)
         assertNotEquals(initial.accounts.first().key, home.state.value.accounts.first().key)
     }
@@ -208,7 +199,7 @@ class HomeViewModelTest {
         val secondKey = rows.last().key
         assertEquals(entry(first).id, home.transactionIdFor(firstKey))
         assertEquals(entry(second).id, home.transactionIdFor(secondKey))
-        banking.history(second).send(Success((5 downTo 1).map { entry(second, it) }))
+        banking.previews.last().update(second, Success((5 downTo 1).map { entry(second, it) }))
         assertNull(home.transactionIdFor(firstKey))
         assertNull(home.transactionIdFor(secondKey))
         val latest = home.state.value.transactions.first().key
@@ -221,21 +212,20 @@ class HomeViewModelTest {
     fun previewReactsToMultipleAccountsAndBoundsTheMergedRows() = runTest {
         val home = populated()
         val incoming = (1..5).map { entry(first, it) }
-        banking.history(first).send(Success(incoming.reversed()))
-        banking.history(second).send(Success(listOf(entry(second, 6))))
+        banking.previews.last().update(first, Success(incoming.reversed()))
+        banking.previews.last().update(second, Success(listOf(entry(second, 6))))
         assertEquals(listOf(6L, 5L, 4L, 3L, 2L), home.state.value.transactions.map { it.bookedAt?.epochSecond })
-        banking.accounts.single().send(Success(emptyList()))
+        banking.previews.single().send(Success(emptyList()))
         runCurrent()
         assertTrue(home.state.value.accounts.isEmpty())
         assertTrue(home.state.value.transactions.isEmpty())
-        assertTrue(banking.transactions.all { it.second.cancelled })
     }
 
     @Test
-    fun partialHistoryRetryReplacesOnlyTheFailedCollectorAndRejectsStaleCallbacks() = runTest {
+    fun partialHistoryRetryReplacesTheSnapshotCollectorAndRejectsStaleCallbacks() = runTest {
         val home = populated()
-        val broken = banking.history(second)
-        broken.send(Failure.Unavailable)
+        val broken = banking.previews.single()
+        broken.update(second, Failure.Unavailable)
         val failed = home.state.value
         assertEquals(SectionState.Unavailable, failed.historyState)
         assertEquals(SectionState.Ready, failed.accountState)
@@ -243,29 +233,55 @@ class HomeViewModelTest {
         home.retry(failed)
         home.retry(failed)
         runCurrent()
-        assertEquals(3, banking.transactions.size)
+        assertEquals(2, banking.previews.size)
         assertTrue(broken.cancelled)
-        assertFalse(banking.history(first).cancelled)
         assertEquals(SectionState.Loading, home.state.value.historyState)
-        broken.send(Success(listOf(entry(second))))
+        broken.update(second, Success(listOf(entry(second))))
         assertEquals(failed.transactions, home.state.value.transactions)
-        banking.history(second).send(Failure.Timeout)
+        val retry = banking.previews.last()
+        retry.send(Success(listOf(first, second)))
+        retry.update(first, Success(listOf(entry(first))))
+        retry.update(second, Failure.Timeout)
         home.retry(failed)
         runCurrent()
-        assertEquals(3, banking.transactions.size)
+        assertEquals(2, banking.previews.size)
         home.retry(home.state.value)
         runCurrent()
-        banking.history(second).send(Success(listOf(entry(second))))
+        assertTrue(retry.cancelled)
+        assertEquals(3, banking.previews.size)
+        val last = banking.previews.last()
+        last.send(Success(listOf(first, second)))
+        last.update(first, Success(listOf(entry(first))))
+        last.update(second, Success(listOf(entry(second))))
         assertEquals(2, home.state.value.transactions.size)
         assertEquals(SectionState.Ready, home.state.value.historyState)
-        assertEquals(1, banking.accounts.size)
+        assertEquals(1, banking.previews.count { !it.cancelled })
+    }
+
+    @Test
+    fun transfersReplaceBothCardsAndBothLegsInASingleSnapshot() = runTest {
+        val home = populated()
+        val before = home.state.value
+        val debit = entry(first, 10).copy(amount = Money(-100, TRY))
+        val credit = entry(second, 10).copy(amount = Money(100, TRY))
+        val preview = BankingPreview(
+            listOf(first.copy(bookedBalance = Money(400, TRY)), second.copy(bookedBalance = Money(600, TRY))),
+            mapOf(first.id to Success(listOf(debit)), second.id to Success(listOf(credit))),
+        )
+        banking.previews.single().replace(preview)
+        val after = home.state.value
+        assertEquals(before.totals, after.totals)
+        assertEquals(listOf(400L, 600L), after.accounts.map { it.booked.minorUnits })
+        assertEquals(listOf(-100L, 100L), after.transactions.map { it.amount.minorUnits })
+        assertFalse(home.canRender(before))
+        assertEquals(1, banking.previews.size)
     }
 
     @Test
     fun accountFailureCanRetryAndOnlyTransientErrorsKeepLabeledStaleBalances() = runTest {
         val home = model()
         runCurrent()
-        val original = banking.accounts.single()
+        val original = banking.previews.single()
         original.send(Failure.Unavailable)
         assertEquals(SectionState.Unavailable, home.state.value.accountState)
         home.retry(home.state.value)
@@ -274,11 +290,12 @@ class HomeViewModelTest {
         assertEquals(SectionState.Loading, home.state.value.accountState)
         original.send(Success(listOf(first)))
         assertTrue(home.state.value.accounts.isEmpty())
-        val current = banking.accounts.last()
+        val current = banking.previews.last()
         current.send(Success(listOf(first)))
         runCurrent()
-        banking.history(first).send(Success(listOf(entry(first))))
+        banking.previews.last().update(first, Success(listOf(entry(first))))
         val previousKey = home.state.value.accounts.single().key
+        val previousEntry = home.state.value.transactions.single().key
         current.send(Failure.Offline)
         runCurrent()
         val stale = home.state.value
@@ -286,15 +303,15 @@ class HomeViewModelTest {
         assertEquals(first.bookedBalance, stale.totals.single().amount)
         assertNull(home.accountIdFor(previousKey))
         assertTrue(stale.transactions.isEmpty())
-        assertTrue(banking.history(first).cancelled)
+        assertNull(home.transactionIdFor(previousEntry))
         home.retry(stale)
         runCurrent()
-        banking.accounts.last().send(Success(listOf(first)))
+        banking.previews.last().send(Success(listOf(first)))
         runCurrent()
         assertEquals(SectionState.Ready, home.state.value.accountState)
         assertNull(home.accountIdFor(previousKey))
         assertEquals(first.id, home.accountIdFor(home.state.value.accounts.single().key))
-        banking.accounts.last().send(Failure.InvalidData)
+        banking.previews.last().send(Failure.InvalidData)
         assertTrue(home.state.value.accounts.isEmpty())
         assertTrue(home.state.value.totals.isEmpty())
     }
@@ -302,21 +319,20 @@ class HomeViewModelTest {
     @Test
     fun inaccessibleHistoryAndAccountsNeverShowFormerOrCrossAccountData() = runTest {
         val home = populated()
-        banking.history(first).send(Success(listOf(entry(second))))
+        banking.previews.last().update(first, Success(listOf(entry(second))))
         assertEquals("Savings", home.state.value.transactions.single().merchant)
         val oldKey = home.state.value.accounts.first().key
-        banking.history(first).send(Failure.Forbidden)
+        banking.previews.last().update(first, Failure.Forbidden)
         assertEquals(SectionState.Restricted, home.state.value.historyState)
         assertNull(home.accountIdFor(oldKey))
         assertEquals(second.label, home.state.value.accounts.single().label)
         home.retry(home.state.value)
         runCurrent()
-        assertEquals(2, banking.transactions.size)
-        banking.history(second).send(Failure.NotFound)
+        banking.previews.last().update(second, Failure.NotFound)
         assertEquals(SectionState.Restricted, home.state.value.accountState)
         assertTrue(home.state.value.accounts.isEmpty() && home.state.value.totals.isEmpty())
         assertTrue(home.state.value.transactions.isEmpty())
-        banking.accounts.single().send(Failure.Forbidden)
+        banking.previews.single().send(Failure.Forbidden)
         assertEquals(SectionState.Restricted, home.state.value.accountState)
         assertTrue(home.state.value.accounts.isEmpty())
         assertTrue(home.state.value.transactions.isEmpty())
@@ -325,7 +341,7 @@ class HomeViewModelTest {
     @Test
     fun historyRemovalBeforeListFailureEvictsDeniedAmountsAndRequiresFreshKeysOnReinsertion() = runTest {
         val home = populated()
-        val accounts = banking.accounts.single()
+        val accounts = banking.previews.single()
         val travel = first.copy(
             id = AccountId("bank-a", "2"), label = "Travel", currency = EUR, bookedBalance = Money(700, EUR),
         )
@@ -334,14 +350,12 @@ class HomeViewModelTest {
         val original = home.state.value
         val oldKey = original.accounts.first().key
         val secondKey = original.accounts[1].key
-        val removed = banking.history(first)
-        removed.send(Failure.NotFound)
+        accounts.update(first, Failure.NotFound)
         runCurrent()
-        assertTrue(removed.cancelled)
-        assertFalse(banking.history(second).cancelled)
+        assertFalse(accounts.cancelled)
         assertNull(home.accountIdFor(oldKey))
         assertEquals(second.id, home.accountIdFor(secondKey))
-        banking.history(travel).send(Success(emptyList()))
+        banking.previews.last().update(travel, Success(emptyList()))
         val partial = home.state.value
         assertEquals(SectionState.Restricted, partial.historyState)
         assertEquals(listOf(second.label, travel.label), partial.accounts.map { it.label })
@@ -356,14 +370,15 @@ class HomeViewModelTest {
         assertEquals(partial.totals, stale.totals)
         home.retry(stale)
         runCurrent()
-        banking.accounts.last().send(Success(listOf(first, second)))
+        banking.previews.last().send(Success(listOf(first, second)))
         runCurrent()
         val fresh = home.state.value
         assertEquals(first.bookedBalance + second.bookedBalance, fresh.totals.single().amount)
         assertNull(home.accountIdFor(oldKey))
         assertEquals(first.id, home.accountIdFor(fresh.accounts.first().key))
-        removed.send(Failure.Forbidden)
-        removed.send(Success(listOf(entry(first))))
+        assertTrue(accounts.cancelled)
+        accounts.update(first, Failure.Forbidden)
+        accounts.update(first, Success(listOf(entry(first))))
         assertEquals(fresh, home.state.value)
     }
 
@@ -371,10 +386,9 @@ class HomeViewModelTest {
     fun invalidationWithoutAnyUiCollectorClearsStateAndSameOwnerRegrantStartsFresh() = runTest {
         val old = populated()
         val oldKey = old.state.value.accounts.first().key
-        val oldHistory = banking.history(second)
-        oldHistory.send(Failure.Unavailable)
+        banking.previews.single().update(second, Failure.Unavailable)
         val snapshot = old.state.value
-        val oldAccounts = banking.accounts.single()
+        val oldAccounts = banking.previews.single()
         grant.revoke()
         assertFalse(old.canRender())
         val fresh = model(Grant())
@@ -382,15 +396,13 @@ class HomeViewModelTest {
         assertNull(old.accountIdFor(oldKey))
         runCurrent()
         assertTrue(oldAccounts.cancelled)
-        assertTrue(banking.transactions.all { it.second.cancelled })
         assertEquals(HomeUiState(), fresh.state.value)
-        banking.accounts.last().send(Success(listOf(first)))
+        banking.previews.last().send(Success(listOf(first)))
         runCurrent()
         oldAccounts.send(Success(listOf(second)))
-        oldHistory.send(Success(listOf(entry(second))))
+        oldAccounts.update(second, Success(listOf(entry(second))))
         assertCleared(old)
-        assertEquals(2, banking.accounts.size)
-        assertEquals(3, banking.transactions.size)
+        assertEquals(2, banking.previews.size)
         assertEquals(first.id, fresh.accountIdFor(fresh.state.value.accounts.single().key))
         assertEquals(first.label, fresh.state.value.accounts.single().label)
     }
@@ -401,27 +413,26 @@ class HomeViewModelTest {
         val denied = model(expired)
         runCurrent()
         assertCleared(denied)
-        assertTrue(banking.accounts.isEmpty())
+        assertTrue(banking.previews.isEmpty())
         val home = populated()
         grant.current = false
-        banking.history(first).send(Success(listOf(entry(first, 10))))
+        banking.previews.last().update(first, Success(listOf(entry(first, 10))))
         runCurrent()
         assertCleared(home)
-        assertTrue(banking.accounts.single().cancelled)
+        assertTrue(banking.previews.single().cancelled)
     }
 
     @Test
     fun unauthorizedFromOneChildPermanentlyRetiresTheDashboard() = runTest {
         val home = populated()
-        banking.history(second).send(Failure.Unauthorized)
+        banking.previews.last().update(second, Failure.Unauthorized)
         runCurrent()
         assertCleared(home)
-        assertTrue(banking.transactions.all { it.second.cancelled })
-        banking.accounts.single().send(Success(listOf(first)))
+        banking.previews.single().send(Success(listOf(first)))
         home.retry(home.state.value)
         runCurrent()
         assertCleared(home)
-        assertEquals(1, banking.accounts.size)
+        assertEquals(1, banking.previews.size)
     }
 
     private fun assertCleared(home: HomeViewModel) {
@@ -435,10 +446,10 @@ class HomeViewModelTest {
     private suspend fun TestScope.populated(): HomeViewModel {
         val home = model()
         runCurrent()
-        banking.accounts.single().send(Success(listOf(first, second)))
+        banking.previews.single().send(Success(listOf(first, second)))
         runCurrent()
-        banking.history(first).send(Success(listOf(entry(first))))
-        banking.history(second).send(Success(listOf(entry(second))))
+        banking.previews.last().update(first, Success(listOf(entry(first))))
+        banking.previews.last().update(second, Success(listOf(entry(second))))
         return home
     }
 
@@ -457,17 +468,14 @@ class HomeViewModelTest {
         fun revoke() = invalidation.complete(Unit)
     }
 
-    private class Banking : AccountRepository, TransactionRepository {
-        val accounts = mutableListOf<Read<Account>>()
-        val transactions = mutableListOf<Pair<AccountId, Read<Transaction>>>()
-        fun history(account: Account) = transactions.last { it.first == account.id }.second
-        override fun observeAccounts() = Read<Account>().also { accounts.add(it) }
-        override fun observeTransactions(accountId: AccountId, limit: Int): Flow<BankingResult<List<Transaction>>> {
+    private class Banking : TransactionRepository {
+        val previews = mutableListOf<Preview>()
+        override fun observePreview(accountId: AccountId?, limit: Int): Flow<BankingResult<BankingPreview>> {
+            assertNull(accountId)
             assertEquals(5, limit)
-            return Read<Transaction>().also { transactions.add(accountId to it) }
+            return Preview().also { previews.add(it) }
         }
-
-        override suspend fun getAccount(id: AccountId): Nothing = error("Unexpected single-account read")
+        override fun observeTransactions(accountId: AccountId, limit: Int): Nothing = error("Uncoordinated preview")
         override suspend fun getTransaction(id: TransactionId): Nothing = error("Unexpected single-transaction read")
         override fun observeHistoryChanges(): Nothing = error("Unexpected history observation")
         override suspend fun getHistoryPage(
@@ -477,13 +485,15 @@ class HomeViewModelTest {
         ): Nothing = error("Unexpected history page")
     }
 
-    // Deliberately retain the callback so tests can deliver a late result even after cancellation.
-    private class Read<T> : Flow<BankingResult<List<T>>> {
-        private lateinit var callback: FlowCollector<BankingResult<List<T>>>
+    // Retain the callback so a test can simulate obsolete delivery. Every emission is a full snapshot.
+    private class Preview : Flow<BankingResult<BankingPreview>> {
+        private lateinit var callback: FlowCollector<BankingResult<BankingPreview>>
+        private var accounts = emptyList<Account>()
+        private val windows = mutableMapOf<AccountId, BankingResult<List<Transaction>>>()
         var cancelled = false
             private set
 
-        override suspend fun collect(collector: FlowCollector<BankingResult<List<T>>>) {
+        override suspend fun collect(collector: FlowCollector<BankingResult<BankingPreview>>) {
             callback = collector
             try {
                 awaitCancellation()
@@ -492,6 +502,22 @@ class HomeViewModelTest {
             }
         }
 
-        suspend fun send(result: BankingResult<List<T>>) = callback.emit(result)
+        suspend fun send(value: BankingResult<List<Account>>) {
+            if (value is Success) {
+                accounts = value.value
+                windows.keys.retainAll(accounts.map { it.id }.toSet())
+                accounts.forEach { windows.putIfAbsent(it.id, Success(emptyList())) }
+                emit()
+            } else if (value is Failure) callback.emit(value)
+        }
+
+        suspend fun update(account: Account, result: BankingResult<List<Transaction>>) {
+            windows[account.id] = result
+            emit()
+        }
+
+        suspend fun emit() = callback.emit(Success(BankingPreview(accounts, windows)))
+
+        suspend fun replace(snapshot: BankingPreview) = callback.emit(Success(snapshot))
     }
 }

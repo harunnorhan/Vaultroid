@@ -10,6 +10,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.compose.rememberNavController
 import io.github.harunnorhan.vaultroid.banking.BankingViewModelFactory
+import io.github.harunnorhan.vaultroid.banking.DemoLedgerGate
 import io.github.harunnorhan.vaultroid.core.data.auth.DemoAuthFixture
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
@@ -52,18 +53,21 @@ internal fun VaultroidApp(
                 // Even a revoke and re-grant within one frame must start with fresh tabs.
                 key(generation) {
                     val interact = { auth.interact(generation) }
-                    ProtectedShell(
-                        navController = rememberNavController(),
-                        onInteraction = interact,
-                        onLogout = { if (interact()) auth.revoke() },
-                        homeContent = if (homeContent == null) null else { entry, width ->
-                            homeContent(entry, width, session.session, interact)
-                        },
-                        banking = remember(session.session, bankingFactory) {
-                            bankingFactory?.forGrant(session.session)
-                        },
-                        modifier = modifier,
-                    )
+                    val logout = { if (interact()) auth.revoke() }
+                    DemoLedgerGate(bankingFactory, session.session, interact, logout) {
+                        ProtectedShell(
+                            navController = rememberNavController(),
+                            onInteraction = interact,
+                            onLogout = logout,
+                            homeContent = if (homeContent == null) null else { entry, width ->
+                                homeContent(entry, width, session.session, interact)
+                            },
+                            banking = remember(session.session, bankingFactory) {
+                                bankingFactory?.forGrant(session.session)
+                            },
+                            modifier = modifier,
+                        )
+                    }
                 }
                 SideEffect { onFirstContentReady(generation) }
             }

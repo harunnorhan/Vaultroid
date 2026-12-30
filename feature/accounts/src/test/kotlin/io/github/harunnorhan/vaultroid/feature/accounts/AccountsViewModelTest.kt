@@ -48,15 +48,15 @@ class AccountsViewModelTest {
     }
 
     @Test
-    fun listAndHistoryBecomeEmptyOnlyAfterIndependentSuccessfulReads() = runTest {
+    fun listAndHistoryBecomeEmptyOnlyAfterSuccessfulSnapshots() = runTest {
         assertEquals(AccountsUiState(), state)
         assertTrue(model.matchesList())
         runCurrent()
         val accounts = banking.lists.single()
-        accounts.send(Success(emptyList()))
+        accounts.emit(Success(emptyList()))
         assertEquals(AccountsStatus.Ready, list.status)
         assertTrue(list.accounts.isEmpty())
-        accounts.send(snapshot)
+        accounts.emit(snapshot)
         model.emphasize(TRY)
         model.emphasize(JPY)
         assertEquals(TRY, list.emphasized)
@@ -86,7 +86,7 @@ class AccountsViewModelTest {
         assertEquals(AccountsStatus.Loading, details.status)
         assertTrue(banking.histories.isEmpty())
         val accounts = banking.lists.single()
-        accounts.send(snapshot)
+        accounts.emit(snapshot)
         runCurrent()
         val history = banking.histories.single()
         val rows = (5 downTo 1).map { item(daily, it) }
@@ -95,7 +95,8 @@ class AccountsViewModelTest {
         model.showInformation(true)
         model.showDetails(daily.id)
         val changed = daily.copy(label = "Updated", bookedBalance = Money(9, TRY), updatedAt = daily.updatedAt.plusNanos(8))
-        accounts.send(Success(listOf(changed, savings)))
+        assertTrue(accounts.cancelled)
+        history.send(Success(rows), listOf(changed, savings))
         runCurrent()
         assertEquals(key, details.account?.key)
         assertEquals(changed.label, details.account?.label)
@@ -111,14 +112,14 @@ class AccountsViewModelTest {
     fun malformedMissingAndOutOfScopeSelectionsDiscloseNoDetailsOrHistory() = runTest {
         runCurrent()
         val accounts = banking.lists.single()
-        accounts.send(snapshot)
+        accounts.emit(snapshot)
         for (id in listOf(null, AccountId("another-bank", daily.id.value))) {
             model.showDetails(id)
             assertTrue(model.matchesSelection(id))
             assertFalse(model.matchesList())
             assertEquals(AccountDetailsUiState(AccountsStatus.Missing), details)
         }
-        accounts.send(Success(listOf(daily.copy(ownerId = "another-owner"))))
+        accounts.emit(Success(listOf(daily.copy(ownerId = "another-owner"))))
         model.showDetails(daily.id)
         runCurrent()
         assertEquals(AccountsStatus.Restricted, list.status)
@@ -160,11 +161,10 @@ class AccountsViewModelTest {
     @Test
     fun removalFromEitherStreamRequiresAFreshTapEvenWhenTheAccountReappears() = runTest {
         populated()
-        val accounts = banking.lists.single()
         for (fromHistory in listOf(false, true)) {
             val oldKey = requireNotNull(details.account).key
             val history = banking.histories.last()
-            if (fromHistory) history.send(Failure.NotFound) else accounts.send(Success(listOf(savings)))
+            if (fromHistory) history.send(Failure.NotFound) else history.send(Success(emptyList()), listOf(savings))
             assertEquals(AccountDetailsUiState(AccountsStatus.Missing), details)
             assertNull(model.accountId(oldKey))
             // A history-first denial cannot certify the remaining currency subtotal.
@@ -172,7 +172,7 @@ class AccountsViewModelTest {
             assertEquals(savings.label, list.accounts.single().label)
             runCurrent()
             assertTrue(history.cancelled)
-            accounts.send(snapshot)
+            banking.lists.last().emit(snapshot)
             model.showDetails(daily.id)
             model.reselect(oldKey)
             history.send(Success(listOf(item(daily))))
@@ -214,7 +214,8 @@ class AccountsViewModelTest {
         banking.histories.last().send(Success(listOf(item(daily))))
         assertEquals(1, details.transactions.size)
         assertEquals(3, banking.histories.size)
-        assertFalse(banking.lists.single().cancelled)
+        assertTrue(banking.lists.single().cancelled)
+        assertEquals(1, banking.histories.count { !it.cancelled })
     }
 
     @Test
@@ -250,11 +251,38 @@ class AccountsViewModelTest {
     }
 
     @Test
+    fun balancesAndPreviewPublishTogetherAndNeverAttachStaleHistoryToNewBalances() = runTest {
+        populated()
+        val preview = banking.histories.single()
+        val previous = state
+        val debit = item(daily, 20)
+        val changed = daily.copy(
+            bookedBalance = daily.bookedBalance + debit.amount,
+            availableBalance = checkNotNull(daily.availableBalance) + debit.amount,
+            updatedAt = daily.updatedAt.plusSeconds(1),
+        )
+        val credited = savings.copy(bookedBalance = savings.bookedBalance - debit.amount)
+        preview.send(Success(listOf(debit)), listOf(changed, credited))
+        assertEquals(previous.list.totals, list.totals)
+        assertEquals(changed.bookedBalance, list.accounts.first().booked)
+        assertEquals(credited.bookedBalance, list.accounts.last().booked)
+        assertEquals(changed.availableBalance, details.account?.available)
+        assertEquals(debit.amount, details.transactions.single().amount)
+        assertFalse(model.canRender(previous))
+        preview.send(Failure.Timeout, listOf(daily, savings))
+        assertEquals(daily.bookedBalance, details.account?.booked)
+        assertEquals(AccountsStatus.Unavailable, details.historyStatus)
+        assertTrue(details.transactions.isEmpty())
+        assertTrue(banking.lists.single().cancelled)
+        assertFalse(preview.cancelled)
+    }
+
+    @Test
     fun transientAccountFailureDisablesStaleRowsAndClearsHistoryUntilReauthorized() = runTest {
         populated()
         val accounts = banking.lists.single()
         val key = requireNotNull(details.account).key
-        accounts.send(Failure.Offline)
+        banking.histories.single().emit(Failure.Offline)
         runCurrent()
         assertEquals(AccountsStatus.Stale, list.status)
         assertEquals(AccountsStatus.Stale, details.status)
@@ -266,10 +294,10 @@ class AccountsViewModelTest {
         runCurrent()
         assertTrue(accounts.cancelled)
         assertEquals(AccountsStatus.Loading, details.status)
-        accounts.send(snapshot)
+        accounts.emit(snapshot)
         assertNull(details.account)
         val current = banking.lists.last()
-        current.send(Failure.Timeout)
+        current.emit(Failure.Timeout)
         assertEquals(AccountsStatus.Unavailable, details.status)
         assertTrue(list.accounts.isEmpty())
         model.retry(stale)
@@ -278,11 +306,11 @@ class AccountsViewModelTest {
         model.retry(state)
         runCurrent()
         val latest = banking.lists.last()
-        latest.send(snapshot)
+        latest.emit(snapshot)
         runCurrent()
         assertEquals(AccountsStatus.Ready, details.status)
         assertEquals(2, banking.histories.size)
-        latest.send(Success(listOf(daily, daily)))
+        banking.histories.last().send(Success(emptyList()), listOf(daily, daily))
         assertEquals(AccountsStatus.Unavailable, list.status)
         assertTrue(list.accounts.isEmpty() && list.totals.isEmpty())
         assertNull(details.account)
@@ -314,13 +342,13 @@ class AccountsViewModelTest {
         assertEquals(2, banking.lists.size)
         assertEquals(AccountsStatus.Loading, details.status)
         assertEquals(1, banking.histories.size)
-        banking.lists.last().send(snapshot)
+        banking.lists.last().emit(snapshot)
         runCurrent()
         val current = banking.histories.last()
         current.send(Success(listOf(item(daily))))
         pending.complete(Unit)
         runCurrent()
-        accounts.send(Failure.Unauthorized)
+        accounts.emit(Failure.Unauthorized)
         history.send(Failure.NotFound)
         assertEquals(item(daily).amount, details.transactions.single().amount)
         assertNull(model.transactionIdFor(oldKey))
@@ -333,7 +361,7 @@ class AccountsViewModelTest {
         model.setActive(true)
         model.showDetails(daily.id)
         runCurrent()
-        banking.lists.last().send(Success(listOf(savings)))
+        banking.lists.last().emit(Success(listOf(savings)))
         runCurrent()
         assertEquals(AccountsStatus.Missing, details.status)
         assertEquals(2, banking.histories.size)
@@ -368,7 +396,7 @@ class AccountsViewModelTest {
         model.retry(old)
         runCurrent()
         history.send(Success(listOf(item(daily))))
-        banking.lists.single().send(snapshot)
+        banking.lists.single().emit(snapshot)
         model.showDetails(savings.id)
         model.retry(old)
         runCurrent()
@@ -394,13 +422,13 @@ class AccountsViewModelTest {
         runCurrent()
         assertTrue(model.matchesList())
         assertEquals(AccountsUiState(), state)
-        banking.lists.last().send(Failure.Unauthorized)
+        banking.lists.last().emit(Failure.Unauthorized)
         assertCleared()
     }
 
     private suspend fun TestScope.populated() {
         runCurrent()
-        banking.lists.single().send(snapshot)
+        banking.lists.single().emit(snapshot)
         model.showDetails(daily.id)
         runCurrent()
         banking.histories.single().send(Success(listOf(item(daily))))

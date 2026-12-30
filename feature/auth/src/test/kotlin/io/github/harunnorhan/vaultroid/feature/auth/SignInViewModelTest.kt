@@ -75,6 +75,35 @@ class SignInViewModelTest {
     }
 
     @Test
+    fun financialAdmissionRequiresLiveForegroundGrantAndDoesNotExtendInactivity() = runTest {
+        var elapsed = 0L
+        val model = SignInViewModel(repository, reader) { elapsed }.also(models::add)
+        model.submitSample()
+        runCurrent()
+        val grant = model.session()
+        assertTrue(reader.canWrite(grant))
+        model.background()
+        assertTrue(reader.isCurrent(grant))
+        assertFalse(reader.canWrite(grant))
+        elapsed = 29_999L
+        model.foreground()
+        elapsed = 299_999L
+        assertTrue(reader.canWrite(grant))
+        elapsed++
+        assertFalse(reader.canRender(grant))
+        assertFalse(reader.canWrite(grant))
+        assertEquals(LockReason.Inactivity, model.lockedState().reason)
+        model.submitSample()
+        runCurrent()
+        assertTrue(reader.canWrite(model.session()))
+        assertFalse(reader.canWrite(grant))
+        model.background()
+        elapsed += 30_000L
+        assertFalse(reader.canWrite(model.session()))
+        assertEquals(LockReason.Background, model.lockedState().reason)
+    }
+
+    @Test
     fun invalidFieldsPreventSubmissionAndEditingClearsErrors() = runTest {
         val model = newModel()
         model.submit("  ", "")

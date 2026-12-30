@@ -75,13 +75,13 @@ internal fun TransactionEntity.toDomain(): Transaction = readPersisted {
     )
 }
 
-private fun readInstant(seconds: Long, nanos: Long): Instant {
+internal fun readInstant(seconds: Long, nanos: Long): Instant {
     // ofEpochSecond normalizes out-of-range adjustments, which would change corrupted data.
     require(nanos in 0L..999_999_999L)
     return Instant.ofEpochSecond(seconds, nanos)
 }
 
-private inline fun <T> readPersisted(decode: () -> T): T = try {
+internal inline fun <T> readPersisted(decode: () -> T): T = try {
     decode()
 } catch (_: IllegalArgumentException) {
     throw InvalidBankingData()

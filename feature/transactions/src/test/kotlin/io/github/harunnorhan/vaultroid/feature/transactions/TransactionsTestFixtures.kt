@@ -54,6 +54,7 @@ internal class HistoryFixture : AccountRepository, TransactionRepository, Financ
     override fun owns(account: Account) = account.ownerId == "owner"
     override fun observeAccounts(): Nothing = error("Unexpected duplicate observation")
     override suspend fun getAccount(id: AccountId) = accountResult
+    override fun observePreview(accountId: AccountId?, limit: Int): Nothing = error("Unexpected preview")
     override fun observeTransactions(accountId: AccountId, limit: Int): Nothing = error("Unexpected preview")
     override fun observeHistoryChanges() = changes
     override suspend fun getHistoryPage(

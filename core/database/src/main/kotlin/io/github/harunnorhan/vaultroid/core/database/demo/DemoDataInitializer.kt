@@ -19,7 +19,9 @@ internal class DemoDataInitializer(private val database: VaultroidDatabase) {
             grant.checkAccess()
             if (accounts.exists(grant.provider, owner)) return@withTransaction
             grant.checkAccess()
-            if (transactions.exists(grant.provider, owner)) throw InvalidBankingData()
+            if (transactions.exists(grant.provider, owner) || database.operations().exists(grant.provider, owner)) {
+                throw InvalidBankingData()
+            }
 
             // Only the offline review profile has sample data. Other authorized owners can have no accounts.
             if (grant.ownerId != "demo-reviewer") return@withTransaction

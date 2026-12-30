@@ -119,13 +119,13 @@ class BankingReadGuardTest {
     @Test
     fun reauthenticationDrainsPendingResetBeforeSeedAndOldWorkerBecomesHarmless() = runTest {
         val events = mutableListOf<String>()
-        val partitions = DemoPartitions(this) { events.add("delete") }
-        partitions.acquire(active.ownerId)
-        partitions.release(active.ownerId, logout = true)
-        partitions.acquire(active.ownerId)
-        partitions.prepare(active) { events.add("seed") }
+        val partitions = DemoPartitions(this, { _, ticket -> ticket }) { _, _ -> events.add("delete") }
+        partitions.acquire(active.ownerId, active)
+        partitions.release(active.ownerId, active, logout = true)
+        partitions.acquire(active.ownerId, active)
+        partitions.access(active, { events.add("seed") }) {}
         runCurrent()
-        partitions.prepare(active) { error("Already initialized") }
+        partitions.access(active, { error("Already initialized") }) {}
         assertEquals(listOf("delete", "seed"), events)
     }
 
@@ -133,20 +133,22 @@ class BankingReadGuardTest {
     fun newReadWaitsForAnInFlightDeleteAndOtherConsumersPreventIt() = runTest {
         val finish = CompletableDeferred<Unit>()
         var attempts = 0
-        val partitions = DemoPartitions(this) {
+        val partitions = DemoPartitions(this, { _, ticket -> ticket }) { _, _ ->
             attempts++
             finish.await()
         }
-        repeat(2) { partitions.acquire(active.ownerId) }
-        partitions.release(active.ownerId, logout = true)
+        val peer = Any()
+        partitions.acquire(active.ownerId, active)
+        partitions.acquire(active.ownerId, peer)
+        partitions.release(active.ownerId, active, logout = true)
         runCurrent()
         assertEquals(0, attempts)
-        partitions.release(active.ownerId, logout = false)
+        partitions.release(active.ownerId, peer, logout = false)
         runCurrent()
         assertEquals(1, attempts)
-        partitions.acquire(active.ownerId)
+        partitions.acquire(active.ownerId, active)
         var seeded = false
-        val read = launch { partitions.prepare(active) { seeded = true } }
+        val read = launch { partitions.access(active, { seeded = true }) {} }
         runCurrent()
         assertFalse(seeded)
         finish.complete(Unit)
@@ -158,17 +160,17 @@ class BankingReadGuardTest {
     @Test
     fun failedCleanupBlocksSeedingUntilASeparateSuccessfulRetry() = runTest {
         var attempts = 0
-        val partitions = DemoPartitions(this) {
+        val partitions = DemoPartitions(this, { _, ticket -> ticket }) { _, _ ->
             if (++attempts <= 2) throw IOException()
         }
-        partitions.acquire(active.ownerId)
-        partitions.release(active.ownerId, logout = true)
+        partitions.acquire(active.ownerId, active)
+        partitions.release(active.ownerId, active, logout = true)
         runCurrent()
         assertEquals(1, attempts)
-        partitions.acquire(active.ownerId)
+        partitions.acquire(active.ownerId, active)
         var seeded = false
         val guarded = BankingReadGuard({ active }) { grant ->
-            partitions.prepare(grant) { seeded = true }
+            partitions.access(grant, { seeded = true }) {}
         }
         assertEquals(Failure.Unavailable, guarded.read<Int> { error("Read without cleanup") })
         assertFalse(seeded)

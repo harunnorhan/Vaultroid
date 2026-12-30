@@ -41,7 +41,8 @@ import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
 import io.github.harunnorhan.vaultroid.core.financialui.Amount
 import io.github.harunnorhan.vaultroid.core.financialui.BalanceTotal
 import io.github.harunnorhan.vaultroid.core.financialui.DemoBadge
-import io.github.harunnorhan.vaultroid.core.financialui.DisabledActions
+import io.github.harunnorhan.vaultroid.core.financialui.FinancialAction
+import io.github.harunnorhan.vaultroid.core.financialui.FinancialActions
 import io.github.harunnorhan.vaultroid.core.financialui.VisibilityButton
 import io.github.harunnorhan.vaultroid.core.financialui.balanceWave
 
@@ -163,14 +164,15 @@ private fun BalanceFigure(
     }
 }
 
-private val shortcuts = listOf(
-    VaultroidIcons.Transfer to R.string.home_transfer,
-    VaultroidIcons.Bill to R.string.home_payment,
-    VaultroidIcons.Qr to R.string.home_qr,
-    VaultroidIcons.More to R.string.home_more,
-)
-
 @Composable
-internal fun QuickActions() {
-    DisabledActions(shortcuts, stringResource(R.string.home_actions_disabled))
+internal fun QuickActions(onTransfer: (() -> Unit)?) {
+    FinancialActions(
+        listOf(
+            FinancialAction(VaultroidIcons.Transfer, R.string.home_transfer, onTransfer),
+            FinancialAction(VaultroidIcons.Bill, R.string.home_payment),
+            FinancialAction(VaultroidIcons.Qr, R.string.home_qr),
+            FinancialAction(VaultroidIcons.More, R.string.home_more),
+        ),
+        stringResource(if (onTransfer == null) R.string.home_actions_stale else R.string.home_actions_disabled),
+    )
 }

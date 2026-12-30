@@ -5,15 +5,25 @@ import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import io.github.harunnorhan.vaultroid.core.database.dao.AccountDao
+import io.github.harunnorhan.vaultroid.core.database.dao.DemoResetDao
 import io.github.harunnorhan.vaultroid.core.database.dao.TransactionDao
+import io.github.harunnorhan.vaultroid.core.database.dao.TransferOperationDao
 import io.github.harunnorhan.vaultroid.core.database.entity.AccountEntity
+import io.github.harunnorhan.vaultroid.core.database.entity.DemoResetEntity
 import io.github.harunnorhan.vaultroid.core.database.entity.TransactionEntity
+import io.github.harunnorhan.vaultroid.core.database.entity.TransferOperationEntity
 import java.io.File
 
-@Database(entities = [AccountEntity::class, TransactionEntity::class], version = 1, exportSchema = true)
+@Database(
+    entities = [AccountEntity::class, TransactionEntity::class, TransferOperationEntity::class, DemoResetEntity::class],
+    version = 2,
+    exportSchema = true,
+)
 internal abstract class VaultroidDatabase : RoomDatabase() {
     abstract fun accounts(): AccountDao
     abstract fun transactions(): TransactionDao
+    abstract fun operations(): TransferOperationDao
+    abstract fun resets(): DemoResetDao
 
     companion object {
         fun open(context: Context, name: String = "vaultroid.db"): VaultroidDatabase {
@@ -21,7 +31,10 @@ internal abstract class VaultroidDatabase : RoomDatabase() {
             val application = context.applicationContext
             val file = File(application.noBackupFilesDir, name)
             // Keep the database and SQLite sidecars together. Future versions require explicit migrations.
-            return Room.databaseBuilder(application, VaultroidDatabase::class.java, file.absolutePath).build()
+            return Room.databaseBuilder(application, VaultroidDatabase::class.java, file.absolutePath)
+                .addMigrations(MIGRATION_1_2)
+                .addCallback(TransferIntegrity)
+                .build()
         }
     }
 }

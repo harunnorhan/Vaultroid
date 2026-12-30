@@ -189,6 +189,48 @@ class TransactionsViewModelTest {
     }
 
     @Test
+    fun transferCommitDuringAppendRestartsFilteredPinnedHistoryAndRejectsLateRows() = runTest {
+        val release = CompletableDeferred<Unit>()
+        backend.load = { query, cursor ->
+            if (cursor == null) backend.first(query) else withContext(NonCancellable) {
+                release.await()
+                backend.page(listOf(entry(PAGE_SIZE)))
+            }
+        }
+        vm.show(fixed)
+        runCurrent()
+        backend.changes.emit(Success(Unit))
+        runCurrent()
+        val filters = HistoryFilters(category = Transfer)
+        send(TransactionsAction.Filter(filters))
+        runCurrent()
+        val prior = history.items.first().row.key
+        val priorGeneration = history.generation
+        send(TransactionsAction.Append)
+        runCurrent()
+        assertEquals(AppendStatus.Loading, history.append)
+        assertTrue(backend.calls.last().second != null)
+
+        val debit = entry(-1)
+        backend.load = { _, _ -> backend.page(listOf(debit)) }
+        backend.changes.emit(Success(Unit))
+        runCurrent()
+        release.complete(Unit)
+        runCurrent()
+
+        val (request, cursor) = backend.calls.last()
+        assertEquals(account.id, request.effectiveAccountId)
+        assertEquals(Transfer, request.category)
+        assertEquals(filters, history.filters)
+        assertTrue(history.generation > priorGeneration)
+        assertNull(cursor)
+        assertNull(vm.transactionFor(prior))
+        assertEquals(debit.id, vm.transactionFor(history.items.single().row.key))
+        assertEquals(AppendStatus.EndReached, history.append)
+        assertEquals(1, backend.changes.subscriptionCount.value)
+    }
+
+    @Test
     fun initialRetryDraftCancellationAndResetPreserveMandatoryScope() = runTest {
         backend.load = { _, _ -> if (backend.calls.size == 1) Failure.Timeout else backend.page(emptyList()) }
         vm.show(fixed)

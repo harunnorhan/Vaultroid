@@ -46,6 +46,7 @@ fun AccountsScreen(
     reduceMotion: Boolean = false,
     onViewAllTransactions: () -> Unit = {},
     onTransaction: (Long) -> Unit = {},
+    onSend: () -> Unit = {},
 ) {
     if (state.list.status == AccountsStatus.Invalidated) return
     BoxWithConstraints(
@@ -84,7 +85,7 @@ fun AccountsScreen(
                 }
                 if (details || twoPanes) {
                     AccountDetailsScreen(
-                        state.details, amountsVisible, onInformation, onRetry, onViewAllTransactions, onTransaction,
+                        state.details, amountsVisible, onInformation, onRetry, onViewAllTransactions, onTransaction, onSend,
                         reduceMotion, section.weight(0.58f),
                     )
                 }

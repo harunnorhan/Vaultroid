@@ -71,6 +71,17 @@ internal abstract class AccountDao(private val database: VaultroidDatabase) {
     suspend fun find(provider: String, ownerId: String, bankId: String, accountId: String): AccountEntity? =
         findRow(provider, ownerId, bankId, accountId)?.account
 
+    @Query("""
+        UPDATE accounts SET bookedMinor = :booked, availableMinor = :available,
+            updatedSeconds = :seconds, updatedNanos = :nanos
+        WHERE provider = :provider AND ownerId = :ownerId AND bankId = :bankId AND accountId = :accountId
+          AND currency = :currency AND bookedMinor = :previousBooked AND availableMinor IS :previousAvailable
+    """)
+    abstract suspend fun updateBalances(
+        provider: String, ownerId: String, bankId: String, accountId: String, currency: String,
+        previousBooked: Long, previousAvailable: Long?, booked: Long, available: Long?, seconds: Long, nanos: Long,
+    ): Int
+
     @Insert
     abstract suspend fun insertAll(accounts: List<AccountEntity>)
 

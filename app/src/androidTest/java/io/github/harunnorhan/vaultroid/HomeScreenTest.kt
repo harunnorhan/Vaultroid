@@ -159,13 +159,16 @@ class HomeScreenTest {
     }
 
     @Test
-    fun shortcutsHaveNoActionsAndNonBookedStatusesAreTextual() {
+    fun onlyTransferIsEnabledAndNonBookedStatusesAreTextual() {
         state.value = content.copy(transactions = listOf(
             transaction.copy(status = TransactionStatus.Pending, bookedAt = null),
             transaction.copy(key = 3, status = TransactionStatus.Unknown, merchant = null),
         ))
         render()
-        for (label in listOf("Transfer", "Payment", "QR", "More")) {
+        val transfer = hasText("Transfer") and hasAnyAncestor(hasTestTag("home_scroll"))
+        scroll.performScrollToNode(transfer)
+        compose.onNode(transfer).assert(hasClickAction()).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        for (label in listOf("Payment", "QR", "More")) {
             val tile = hasText(label) and hasAnyAncestor(hasTestTag("home_scroll"))
             scroll.performScrollToNode(tile)
             compose.onNode(tile).assertIsNotEnabled().assert(!hasClickAction())

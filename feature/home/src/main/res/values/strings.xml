@@ -7,7 +7,8 @@
     <string name="home_payment">Payment</string>
     <string name="home_qr">QR</string>
     <string name="home_more">More</string>
-    <string name="home_actions_disabled">Quick actions are unavailable in Demo.</string>
+    <string name="home_actions_disabled">Payment, QR and More are unavailable in Demo.</string>
+    <string name="home_actions_stale">Refresh your balances to start a transfer.</string>
     <string name="home_accounts">My accounts</string>
     <string name="home_view_all">View all</string>
     <string name="home_transactions">Recent transactions</string>

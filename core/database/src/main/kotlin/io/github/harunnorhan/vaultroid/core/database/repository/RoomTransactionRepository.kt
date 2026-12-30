@@ -6,6 +6,7 @@ import io.github.harunnorhan.vaultroid.core.database.mapper.encodeIdentity
 import io.github.harunnorhan.vaultroid.core.database.mapper.encodeTransactionId
 import io.github.harunnorhan.vaultroid.core.database.mapper.toDomain
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingPreview
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
@@ -21,6 +22,13 @@ internal class RoomTransactionRepository(
     private val guard: BankingReadGuard,
     private val dao: () -> TransactionDao,
 ) : TransactionRepository {
+    override fun observePreview(accountId: AccountId?, limit: Int): Flow<BankingResult<BankingPreview>> {
+        require(limit in 1..50)
+        return guard.observe({ dao().changes() }) { grant ->
+            Success(BankingPreviewReader(dao(), grant).read(accountId, limit))
+        }
+    }
+
     override fun observeHistoryChanges(): Flow<BankingResult<Unit>> =
         guard.observe({ dao().changes() }) { Success(Unit) }
 

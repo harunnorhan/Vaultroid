@@ -18,6 +18,7 @@ fun AccountsRoute(
     onToggleAmounts: () -> Unit,
     onInteraction: () -> Boolean,
     onAccount: (AccountId) -> Unit,
+    onSend: (AccountId) -> Unit,
     onViewAllTransactions: (AccountId) -> Unit,
     onTransaction: (TransactionId) -> Unit,
     onBack: () -> Unit,
@@ -28,6 +29,11 @@ fun AccountsRoute(
     if (!matchesRoute() || !viewModel.canRender(snapshot)) return
 
     fun interact() = matchesRoute() && onInteraction()
+    fun currentAccount(): AccountId? {
+        val key = snapshot.details.account?.key ?: return null
+        if (!viewModel.canRender(snapshot) || !interact()) return null
+        return viewModel.accountId(key)?.takeIf { it == id }
+    }
     AccountsScreen(
         state = snapshot,
         width = width,
@@ -45,12 +51,8 @@ fun AccountsRoute(
         onEmphasize = { if (interact()) viewModel.emphasize(it) },
         onInformation = { if (interact()) viewModel.showInformation(it) },
         onRetry = { if (interact()) viewModel.retry(snapshot) },
-        onViewAllTransactions = {
-            val key = snapshot.details.account?.key
-            if (key != null && viewModel.canRender(snapshot) && interact()) {
-                viewModel.accountId(key)?.takeIf { it == id }?.let(onViewAllTransactions)
-            }
-        },
+        onViewAllTransactions = { currentAccount()?.let(onViewAllTransactions) },
+        onSend = { currentAccount()?.let(onSend) },
         onTransaction = { key ->
             if (viewModel.canRender(snapshot) && interact()) viewModel.transactionIdFor(key)?.let(onTransaction)
         },

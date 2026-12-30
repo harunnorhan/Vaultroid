@@ -18,7 +18,7 @@
     <string name="accounts_deposit">Deposit</string>
     <string name="accounts_share">Share IBAN</string>
     <string name="accounts_settings">Settings</string>
-    <string name="accounts_disabled">Quick actions and IBANs are unavailable in Demo.</string>
+    <string name="accounts_disabled">Deposits, IBANs and settings are unavailable in Demo.</string>
     <string name="accounts_transactions">Transactions</string>
     <string name="accounts_recent">Recent transactions</string>
     <string name="accounts_view_all_transactions">View all transactions</string>
