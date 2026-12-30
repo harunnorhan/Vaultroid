@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.harunnorhan.vaultroid.core.designsystem.layout.VaultroidWidth
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 
 /** Both protected destinations render the same graph owner, including in two-pane mode. */
 @Composable
@@ -17,6 +18,8 @@ fun AccountsRoute(
     onToggleAmounts: () -> Unit,
     onInteraction: () -> Boolean,
     onAccount: (AccountId) -> Unit,
+    onViewAllTransactions: (AccountId) -> Unit,
+    onTransaction: (TransactionId) -> Unit,
     onBack: () -> Unit,
 ) {
     val collected by viewModel.state.collectAsStateWithLifecycle()
@@ -42,5 +45,14 @@ fun AccountsRoute(
         onEmphasize = { if (interact()) viewModel.emphasize(it) },
         onInformation = { if (interact()) viewModel.showInformation(it) },
         onRetry = { if (interact()) viewModel.retry(snapshot) },
+        onViewAllTransactions = {
+            val key = snapshot.details.account?.key
+            if (key != null && viewModel.canRender(snapshot) && interact()) {
+                viewModel.accountId(key)?.takeIf { it == id }?.let(onViewAllTransactions)
+            }
+        },
+        onTransaction = { key ->
+            if (viewModel.canRender(snapshot) && interact()) viewModel.transactionIdFor(key)?.let(onTransaction)
+        },
     )
 }

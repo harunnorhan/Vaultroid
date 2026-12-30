@@ -8,6 +8,8 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode.TRY
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import io.github.harunnorhan.vaultroid.core.domain.banking.Transaction
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionCategory
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryCursor
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryQuery
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
@@ -59,6 +61,12 @@ internal class TestBanking : AccountRepository, TransactionRepository {
 
     override suspend fun getAccount(id: AccountId): Nothing = error("Unexpected single-account lookup")
     override suspend fun getTransaction(id: TransactionId): Nothing = error("Unexpected transaction lookup")
+    override fun observeHistoryChanges(): Nothing = error("Unexpected history observation")
+    override suspend fun getHistoryPage(
+        query: TransactionHistoryQuery,
+        after: TransactionHistoryCursor?,
+        pageSize: Int,
+    ): Nothing = error("Unexpected history page")
 }
 
 /** Retain the callback so a test can deliberately deliver a result after cancellation. */

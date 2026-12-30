@@ -68,6 +68,25 @@ class FinancialPresentationTest {
         assertFalse(source.copy(merchant = "private-shop").toRow(1).toString().contains("private-shop"))
     }
 
+    @Test
+    fun rowsFromDifferentAccountsWithTheSameOpaqueIdRetainTheirIndependentKeysAndMissingDates() {
+        val pending = entry("same", null).toRow(1)
+        val unknown = entry("same", null, bank = "other").copy(
+            category = TransactionCategory.Unknown,
+            status = TransactionStatus.Unknown,
+            amount = Money(Long.MIN_VALUE, TRY),
+        ).toRow(2)
+        assertEquals(1L, pending.key)
+        assertEquals(2L, unknown.key)
+        assertEquals(TransactionStatus.Pending, pending.status)
+        assertEquals(TransactionStatus.Unknown, unknown.status)
+        assertEquals(TransactionCategory.Unknown, unknown.category)
+        assertNull(pending.bookedAt)
+        assertNull(unknown.bookedAt)
+        assertEquals(Long.MIN_VALUE, unknown.amount.minorUnits)
+        assertEquals(TransactionDirection.Outgoing, unknown.direction)
+    }
+
     private fun account(id: String, amount: Long, currency: CurrencyCode) = Account(
         AccountId("test-bank", id), "test-owner", id, currency, Money(amount, currency), null, Instant.EPOCH,
     )

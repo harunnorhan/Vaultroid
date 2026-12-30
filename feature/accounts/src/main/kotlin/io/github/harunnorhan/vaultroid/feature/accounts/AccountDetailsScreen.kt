@@ -10,12 +10,14 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
@@ -53,6 +55,8 @@ internal fun AccountDetailsScreen(
     visible: Boolean,
     onInformation: (Boolean) -> Unit,
     onRetry: () -> Unit,
+    onViewAllTransactions: () -> Unit,
+    onTransaction: (Long) -> Unit,
     reduceMotion: Boolean,
     modifier: Modifier,
 ) {
@@ -75,16 +79,31 @@ internal fun AccountDetailsScreen(
                 item("info") { AccountInformation(account, checkNotNull(state.updatedAt)) }
             } else {
                 item("heading") {
-                    Text(
-                        stringResource(R.string.accounts_recent), Modifier.semantics { heading() },
-                        style = MaterialTheme.typography.titleMedium,
-                    )
+                    FlowRow(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.accounts_recent), Modifier.semantics { heading() },
+                            style = MaterialTheme.typography.titleMedium,
+                        )
+                        TextButton(
+                            onClick = onViewAllTransactions,
+                            modifier = Modifier.heightIn(min = VaultroidSpacing.D48).testTag("accounts_view_all_transactions"),
+                        ) {
+                            Text(stringResource(R.string.accounts_view_all_transactions))
+                        }
+                    }
                 }
                 if (state.historyStatus != AccountsStatus.Ready || state.transactions.isEmpty()) {
                     item("history_state") { SectionMessage(state.historyStatus, onRetry, reduceMotion, history = true) }
                 }
-                items(state.transactions, key = { it.key }) {
-                    TransactionItem(it, visible, Modifier.testTag("account_transaction"))
+                items(state.transactions, key = { it.key }) { row ->
+                    TransactionItem(
+                        row, visible, Modifier.testTag("account_transaction"),
+                        onClick = if (state.historyStatus == AccountsStatus.Ready) ({ onTransaction(row.key) }) else null,
+                    )
                 }
             }
         }

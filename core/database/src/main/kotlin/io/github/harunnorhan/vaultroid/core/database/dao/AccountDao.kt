@@ -30,6 +30,8 @@ internal class AccountRow(@Embedded val account: AccountEntity, val validStorage
     }
 }
 
+internal const val HISTORY_ACCOUNT_BATCH = 32
+
 @Dao
 internal abstract class AccountDao(private val database: VaultroidDatabase) {
     fun changes(): Flow<Unit> = database.invalidationTracker.createFlow("accounts").map { Unit }
@@ -42,6 +44,21 @@ internal abstract class AccountDao(private val database: VaultroidDatabase) {
 
     suspend fun list(provider: String, ownerId: String): List<AccountEntity> =
         listRows(provider, ownerId).map { it.account }
+
+    // Membership is paged by the stored TEXT pair, independently of the decoded history order.
+    @Query(
+        ACCOUNT_QUERY + """
+        AND accounts.bankId >= :bank
+        AND (accounts.bankId > :bank OR :account IS NULL OR accounts.accountId > :account)
+        ORDER BY accounts.bankId, accounts.accountId
+        LIMIT """ + HISTORY_ACCOUNT_BATCH,
+    )
+    abstract suspend fun historyAccounts(
+        provider: String,
+        ownerId: String,
+        bank: String,
+        account: String?,
+    ): List<AccountRow>
 
     @Query(ACCOUNT_QUERY + " AND bankId = :bankId AND accountId = :accountId")
     protected abstract suspend fun findRow(

@@ -11,6 +11,7 @@ import io.github.harunnorhan.vaultroid.feature.accounts.AccountsViewModel
 import io.github.harunnorhan.vaultroid.feature.auth.DemoSession
 import io.github.harunnorhan.vaultroid.feature.auth.DemoSessionReader
 import io.github.harunnorhan.vaultroid.feature.home.HomeViewModel
+import io.github.harunnorhan.vaultroid.feature.transactions.TransactionsViewModel
 import javax.inject.Inject
 
 internal class BankingViewModelFactory @Inject constructor(
@@ -29,6 +30,7 @@ internal class BankingViewModelFactory @Inject constructor(
         return viewModelFactory {
             initializer { HomeViewModel(accounts, transactions, grant) }
             initializer { AccountsViewModel(accounts, transactions, grant) }
+            initializer { TransactionsViewModel(accounts, transactions, grant) }
             initializer { AmountVisibilityViewModel(grant) }
         }
     }

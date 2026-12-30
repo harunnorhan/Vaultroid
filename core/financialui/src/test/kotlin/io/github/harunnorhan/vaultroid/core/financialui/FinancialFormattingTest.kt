@@ -47,4 +47,18 @@ class FinancialFormattingTest {
         assertTrue(translated.contains("01:45"))
         assertEquals(Instant.MAX.toString(), formatBookingTime(Instant.MAX, Locale.US, istanbul))
     }
+
+    @Test
+    fun detailPrecisionAndOffsetDistinguishBothSidesOfAnOverlap() {
+        val zone = ZoneId.of("America/New_York")
+        val first = Instant.parse("2026-11-01T05:30:01.000000001Z")
+        val second = first.plusSeconds(3600)
+        assertEquals(formatHistoryTime(first, Locale.US, zone), formatHistoryTime(second, Locale.US, zone))
+        assertTrue(formatBookingDetails(first, Locale.US, zone).endsWith("01:30:01.000000001 UTC-04:00"))
+        assertTrue(formatBookingDetails(second, Locale.US, zone).endsWith("01:30:01.000000001 UTC-05:00"))
+        assertTrue(formatBookingDetails(first, turkish, zone).contains("01:30:01,000000001"))
+        assertTrue(formatBookingDetails(Instant.EPOCH, Locale.US, ZoneOffset.UTC).endsWith("00:00:00 UTC"))
+        assertEquals(Instant.MIN.toString(), formatBookingDetails(Instant.MIN, Locale.US, zone))
+        assertEquals(Instant.MAX.toString(), formatHistoryTime(Instant.MAX, Locale.US, zone))
+    }
 }

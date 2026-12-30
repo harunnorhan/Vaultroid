@@ -1,5 +1,6 @@
 package io.github.harunnorhan.vaultroid.navigation
 
+import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.compose.animation.core.tween
@@ -44,6 +45,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavController
 import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.NavGraph
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -64,11 +66,15 @@ import io.github.harunnorhan.vaultroid.core.designsystem.layout.vaultroidWidth
 import io.github.harunnorhan.vaultroid.core.designsystem.motion.VaultroidMotion
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.feature.accounts.AccountsRoute
 import io.github.harunnorhan.vaultroid.feature.accounts.AccountsViewModel
 import io.github.harunnorhan.vaultroid.feature.home.HomeRoute
 import io.github.harunnorhan.vaultroid.feature.home.HomeViewModel
 import io.github.harunnorhan.vaultroid.feature.onboarding.OnboardingScreen
+import io.github.harunnorhan.vaultroid.feature.transactions.TransactionsDestination
+import io.github.harunnorhan.vaultroid.feature.transactions.TransactionsRoute
+import io.github.harunnorhan.vaultroid.feature.transactions.TransactionsViewModel
 import io.github.harunnorhan.vaultroid.startup.StartupState
 import kotlinx.serialization.Serializable
 
@@ -173,8 +179,9 @@ internal fun ProtectedShell(
     val currentLogout by rememberUpdatedState(onLogout)
     val currentHome by rememberUpdatedState(homeContent)
     val entry by navController.currentBackStackEntryAsState()
-    val inAccounts = entry?.destination?.parent?.hasRoute<AccountsGraph>() == true
-    val selected = if (inAccounts) 0 else topLevelDestinations.indexOfFirst {
+    val graph = entry?.destination?.parent
+    val nested = graph?.hasRoute<AccountsGraph>() == true || graph?.hasRoute<TransactionsGraph>() == true
+    val selected = if (nested) 0 else topLevelDestinations.indexOfFirst {
         entry?.destination?.hasRoute(it.route::class) == true
     }.coerceAtLeast(0)
     val navigationItems = topLevelDestinations.mapIndexed { index, destination ->
@@ -188,10 +195,10 @@ internal fun ProtectedShell(
         if (source != null && source === navController.currentBackStackEntry && onInteraction()) {
             if (index == 0 && !source.destination.hasRoute<Home>()) {
                 // Keep the existing Home entry and its callbacks. Only top-level tabs are restorable.
-                navController.popBackStack<Home>(inclusive = false, saveState = !inAccounts)
+                navController.popBackStack<Home>(inclusive = false, saveState = !nested)
             } else if (index != selected) {
                 navController.navigate(topLevelDestinations[index].route) {
-                    popUpTo(navController.graph.findStartDestination().id) { saveState = !inAccounts }
+                    popUpTo(navController.graph.findStartDestination().id) { saveState = !nested }
                     launchSingleTop = true
                     restoreState = true
                 }
@@ -247,6 +254,17 @@ internal fun ProtectedShell(
                             BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
                         }
                     }
+                    navigation<TransactionsGraph>(startDestination = AllTransactionHistory) {
+                        composable<AllTransactionHistory> {
+                            BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                        }
+                        composable<AccountTransactionHistory> {
+                            BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                        }
+                        composable<TransactionDetails> {
+                            BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                        }
+                    }
                 }
             }
         }
@@ -258,13 +276,26 @@ internal fun ProtectedShell(
 private fun BindFinancialObservers(controller: NavHostController, factory: ViewModelProvider.Factory) {
     DisposableEffect(controller, factory) {
         var activeAccounts: AccountsViewModel? = null
+        var activeTransactions: TransactionsViewModel? = null
         val listener = NavController.OnDestinationChangedListener { nav, destination, _ ->
             // The published back-stack flow updates after this listener. Resolve owners from the live queue.
             val home = ViewModelProvider(nav.getBackStackEntry(nav.graph.findStartDestination().id), factory)[HomeViewModel::class]
-            if (destination.parent?.hasRoute<AccountsGraph>() == true) {
+            val graph = destination.parent
+            if (graph?.hasRoute<TransactionsGraph>() == true) {
                 home.setActive(false)
-                val accounts = ViewModelProvider(nav.getBackStackEntry(checkNotNull(destination.parent).id), factory)[AccountsViewModel::class]
+                activeAccounts?.setActive(false)
+                val model = ViewModelProvider(nav.getBackStackEntry(graph.id), factory)[TransactionsViewModel::class]
+                activeTransactions = model
+                model.show(nav.transactionsDestination(checkNotNull(nav.currentBackStackEntry)))
+                return@OnDestinationChangedListener
+            }
+            activeTransactions?.deactivate()
+            activeTransactions = null
+            if (graph?.hasRoute<AccountsGraph>() == true) {
+                home.setActive(false)
+                val accounts = ViewModelProvider(nav.getBackStackEntry(graph.id), factory)[AccountsViewModel::class]
                 activeAccounts = accounts
+                accounts.setActive(true)
                 if (destination.hasRoute<AccountList>()) {
                     accounts.showList()
                 } else {
@@ -281,12 +312,62 @@ private fun BindFinancialObservers(controller: NavHostController, factory: ViewM
     }
 }
 
-private fun NavBackStackEntry.detailId(): AccountId? = try {
-    toRoute<AccountDetails>().accountId()
+private inline fun <reified T : Any> NavBackStackEntry.routeOrNull(): T? = try {
+    toRoute<T>()
 } catch (_: IllegalArgumentException) {
     null
 } catch (_: IllegalStateException) {
     null
+}
+
+private fun NavBackStackEntry.detailId(): AccountId? = routeOrNull<AccountDetails>()?.accountId()
+
+// A restored detail can have both a history parent and an Account Details grandparent.
+// Resolve by destination ID so this also works before the back-stack flow publishes.
+private fun NavController.accountAncestor(): NavBackStackEntry? {
+    val accounts = graph.findNode<AccountsGraph>() as NavGraph
+    val id = checkNotNull(accounts.findNode<AccountDetails>()).id
+    return try {
+        getBackStackEntry(id)
+    } catch (_: IllegalArgumentException) {
+        null // The Home path has no Account Details entry.
+    }
+}
+
+/** Derive the scope from the live stack, including on restore. A detail cannot widen its parent. */
+private fun NavController.transactionsDestination(entry: NavBackStackEntry): TransactionsDestination {
+    val previous = previousBackStackEntry
+    val details = entry.destination.hasRoute<TransactionDetails>()
+    val origin = if (details) previous else entry
+    val accountHistory = origin?.destination?.hasRoute<AccountTransactionHistory>() == true
+    val allHistory = origin?.destination?.hasRoute<AllTransactionHistory>() == true
+    val sourceAccount = when {
+        previous?.destination?.hasRoute<AccountDetails>() == true -> previous
+        details && (accountHistory || allHistory) -> accountAncestor()
+        else -> null
+    }
+    val fixed = accountHistory || sourceAccount != null
+    val account = when {
+        accountHistory -> origin?.routeOrNull<AccountTransactionHistory>()?.accountId()?.takeIf {
+            sourceAccount == null || sourceAccount.detailId() == it
+        }
+        details && !allHistory -> sourceAccount?.detailId()
+        else -> null
+    }
+    val selected = if (details) {
+        entry.routeOrNull<TransactionDetails>()?.transactionId()?.takeIf {
+            if (fixed) it.accountId == account else allHistory || origin?.destination?.hasRoute<Home>() == true
+        }
+    } else {
+        null
+    }
+    return TransactionsDestination(
+        history = allHistory || accountHistory,
+        fixed = fixed,
+        accountId = account,
+        details = details,
+        transactionId = selected,
+    )
 }
 
 @Composable
@@ -309,6 +390,11 @@ private fun BankingDestination(
             controller.navigate(AccountDetails(id)) { launchSingleTop = true }
         }
     }
+    fun openTransaction(id: TransactionId) {
+        if (controller.currentBackStackEntry === entry) {
+            controller.navigate(TransactionDetails(id)) { launchSingleTop = true }
+        }
+    }
     if (entry.destination.hasRoute<Home>()) {
         HomeRoute(
             viewModel = ViewModelProvider(entry, factory)[HomeViewModel::class],
@@ -320,8 +406,12 @@ private fun BankingDestination(
                 if (controller.currentBackStackEntry === entry) controller.navigate(AccountsGraph)
             },
             onAccount = ::open,
+            onViewAllTransactions = {
+                if (controller.currentBackStackEntry === entry) controller.navigate(AllTransactionHistory)
+            },
+            onTransaction = ::openTransaction,
         )
-    } else {
+    } else if (entry.destination.parent?.hasRoute<AccountsGraph>() == true) {
         val graph = remember(entry) { controller.getBackStackEntry(checkNotNull(entry.destination.parent).id) }
         val details = entry.destination.hasRoute<AccountDetails>()
         AccountsRoute(
@@ -333,6 +423,27 @@ private fun BankingDestination(
             onToggleAmounts = visibility::toggle,
             onInteraction = ::interact,
             onAccount = ::open,
+            onViewAllTransactions = { id ->
+                if (controller.currentBackStackEntry === entry) controller.navigate(AccountTransactionHistory(id))
+            },
+            onTransaction = ::openTransaction,
+            onBack = { controller.popBackStack() },
+        )
+    } else {
+        val graph = remember(entry) { controller.getBackStackEntry(checkNotNull(entry.destination.parent).id) }
+        val model = ViewModelProvider(graph, factory)[TransactionsViewModel::class]
+        val snapshot by model.state.collectAsStateWithLifecycle()
+        BackHandler(enabled = snapshot.history.draft != null) {
+            if (interact()) model.dismissFilters(snapshot)
+        }
+        TransactionsRoute(
+            viewModel = model,
+            width = width,
+            destination = remember(entry) { controller.transactionsDestination(entry) },
+            amountsVisible = visible,
+            onToggleAmounts = visibility::toggle,
+            onInteraction = ::interact,
+            onTransaction = ::openTransaction,
             onBack = { controller.popBackStack() },
         )
     }

@@ -289,6 +289,75 @@ class AccountsViewModelTest {
     }
 
     @Test
+    fun coveredDetailsDropObserversAndKeysUntilMembershipIsFresh() = runTest {
+        populated()
+        val accounts = banking.lists.single()
+        val history = banking.histories.single()
+        val oldKey = details.transactions.single().key
+        assertEquals(item(daily).id, model.transactionIdFor(oldKey))
+        val pending = CompletableDeferred<Unit>()
+        grant.pause = pending
+        launch { history.send(Success(listOf(item(daily, 5)))) }
+        runCurrent()
+        model.setActive(false)
+        runCurrent()
+        assertTrue(accounts.cancelled && history.cancelled)
+        assertFalse(model.canRender())
+        assertNull(model.transactionIdFor(oldKey))
+        assertEquals(AccountsUiState(), state)
+
+        grant.pause = null
+        model.setActive(true)
+        model.showDetails(daily.id)
+        model.setActive(true)
+        runCurrent()
+        assertEquals(2, banking.lists.size)
+        assertEquals(AccountsStatus.Loading, details.status)
+        assertEquals(1, banking.histories.size)
+        banking.lists.last().send(snapshot)
+        runCurrent()
+        val current = banking.histories.last()
+        current.send(Success(listOf(item(daily))))
+        pending.complete(Unit)
+        runCurrent()
+        accounts.send(Failure.Unauthorized)
+        history.send(Failure.NotFound)
+        assertEquals(item(daily).amount, details.transactions.single().amount)
+        assertNull(model.transactionIdFor(oldKey))
+        val key = details.transactions.single().key
+        assertEquals(item(daily).id, model.transactionIdFor(key))
+        current.send(Failure.Timeout)
+        assertNull(model.transactionIdFor(key))
+
+        model.setActive(false)
+        model.setActive(true)
+        model.showDetails(daily.id)
+        runCurrent()
+        banking.lists.last().send(Success(listOf(savings)))
+        runCurrent()
+        assertEquals(AccountsStatus.Missing, details.status)
+        assertEquals(2, banking.histories.size)
+    }
+
+    @Test
+    fun coveredGraphStillWatchesRevocationAndChecksExpiryBeforeResume() = runTest {
+        populated()
+        model.setActive(false)
+        grant.revoke()
+        runCurrent()
+        model.setActive(true)
+        assertCleared()
+        val next = TestGrant()
+        model = AccountsViewModel(banking, banking, next)
+        model.setActive(false)
+        next.current = false
+        model.setActive(true)
+        runCurrent()
+        assertCleared()
+        assertEquals(1, banking.lists.size)
+    }
+
+    @Test
     fun revocationWithoutUiCollectorsClearsBothSectionsAndRejectsLateCallbacks() = runTest {
         populated()
         val history = banking.histories.single()

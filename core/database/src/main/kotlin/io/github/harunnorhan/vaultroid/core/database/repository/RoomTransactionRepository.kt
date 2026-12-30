@@ -10,6 +10,9 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
 import io.github.harunnorhan.vaultroid.core.domain.banking.Transaction
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryCursor
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryPage
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryQuery
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
 import kotlinx.coroutines.flow.Flow
@@ -18,6 +21,19 @@ internal class RoomTransactionRepository(
     private val guard: BankingReadGuard,
     private val dao: () -> TransactionDao,
 ) : TransactionRepository {
+    override fun observeHistoryChanges(): Flow<BankingResult<Unit>> =
+        guard.observe({ dao().changes() }) { Success(Unit) }
+
+    override suspend fun getHistoryPage(
+        query: TransactionHistoryQuery,
+        after: TransactionHistoryCursor?,
+        pageSize: Int,
+    ): BankingResult<TransactionHistoryPage> {
+        require(pageSize in 1..50)
+        require(after == null || after.query == query)
+        return guard.read { grant -> HistoryPageReader(dao(), grant, query, after, pageSize).read() }
+    }
+
     override fun observeTransactions(accountId: AccountId, limit: Int): Flow<BankingResult<List<Transaction>>> {
         require(limit > 0)
         return guard.observe({ dao().changes() }) { grant ->

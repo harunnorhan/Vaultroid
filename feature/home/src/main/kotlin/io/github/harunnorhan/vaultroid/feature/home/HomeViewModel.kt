@@ -81,6 +81,16 @@ class HomeViewModel(
         }?.key
     }
 
+    internal fun transactionIdFor(key: Long): TransactionId? {
+        val current = state.value
+        if (!observing || !canRender() || current.accountState != SectionState.Ready) return null
+        // Per-account windows can still contain an item that has left the merged preview.
+        if (current.transactions.none { it.key == key }) return null
+        return histories.values.firstNotNullOfOrNull { history ->
+            history.keys.entries.firstOrNull { it.value == key }?.key
+        }
+    }
+
     fun retry(snapshot: HomeUiState) {
         viewModelScope.launch {
             if (!authorized() || state.value !== snapshot) return@launch

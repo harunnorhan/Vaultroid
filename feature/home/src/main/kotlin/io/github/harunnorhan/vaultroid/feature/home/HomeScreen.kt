@@ -47,6 +47,7 @@ import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
 import io.github.harunnorhan.vaultroid.core.financialui.AccountCard
 import io.github.harunnorhan.vaultroid.core.financialui.AccountRow
 import io.github.harunnorhan.vaultroid.core.financialui.TransactionItem
+import io.github.harunnorhan.vaultroid.core.financialui.TransactionRow
 import io.github.harunnorhan.vaultroid.core.designsystem.R as DesignSystemR
 
 @Composable
@@ -59,6 +60,8 @@ fun HomeScreen(
     reduceMotion: Boolean = false,
     onViewAll: () -> Unit = {},
     onAccount: (Long) -> Unit = {},
+    onViewAllTransactions: () -> Unit = {},
+    onTransaction: (Long) -> Unit = {},
 ) {
     if (state.accountState == SectionState.Invalidated) return
     BoxWithConstraints(
@@ -95,26 +98,26 @@ fun HomeScreen(
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D24)) {
                         val pane = Modifier.weight(1f).semantics { isTraversalGroup = true }
                         Column(pane, verticalArrangement = gaps) {
-                            AccountsTitle(onViewAll)
+                            SectionTitle(history = false, onViewAll = onViewAll)
                             state.accounts.forEach { key(it.key) { HomeAccount(it, state.amountsVisible, onAccount) } }
                         }
                         Column(pane, verticalArrangement = gaps) {
-                            HistoryHeader(state, onRetry, reduceMotion)
+                            HistoryHeader(state, onRetry, reduceMotion, onViewAllTransactions)
                             state.transactions.forEach {
-                                key(it.key) { TransactionItem(it, state.amountsVisible, Modifier.testTag("home_transaction_row")) }
+                                key(it.key) { HomeTransaction(it, state.amountsVisible, onTransaction) }
                             }
                         }
                     }
                 }
             } else {
-                item("accounts") { AccountsTitle(if (showHistory) onViewAll else null) }
+                item("accounts") { SectionTitle(history = false, onViewAll = if (showHistory) onViewAll else null) }
                 items(state.accounts, key = { "account-${it.key}" }) {
                     HomeAccount(it, state.amountsVisible, if (showHistory) onAccount else null)
                 }
                 if (showHistory) {
-                    item("history") { HistoryHeader(state, onRetry, reduceMotion) }
+                    item("history") { HistoryHeader(state, onRetry, reduceMotion, onViewAllTransactions) }
                     items(state.transactions, key = { "transaction-${it.key}" }) {
-                        TransactionItem(it, state.amountsVisible, Modifier.testTag("home_transaction_row"))
+                        HomeTransaction(it, state.amountsVisible, onTransaction)
                     }
                 }
             }
@@ -133,23 +136,32 @@ private fun HomeAccount(account: AccountRow, visible: Boolean, onAccount: ((Long
 }
 
 @Composable
-private fun AccountsTitle(onViewAll: (() -> Unit)?) {
+private fun HomeTransaction(row: TransactionRow, visible: Boolean, onTransaction: (Long) -> Unit) {
+    TransactionItem(row, visible, Modifier.testTag("home_transaction_row"), onClick = { onTransaction(row.key) })
+}
+
+@Composable
+private fun SectionTitle(history: Boolean, onViewAll: (() -> Unit)?) {
     FlowRow(
         Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         itemVerticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            stringResource(R.string.home_accounts),
-            modifier = Modifier.testTag("home_accounts").semantics { heading() },
+            stringResource(if (history) R.string.home_transactions else R.string.home_accounts),
+            modifier = Modifier.testTag(if (history) "home_transactions" else "home_accounts").semantics { heading() },
             style = MaterialTheme.typography.titleMedium,
         )
         if (onViewAll != null) {
             TextButton(
                 onClick = onViewAll,
-                modifier = Modifier.heightIn(min = VaultroidSpacing.D48).testTag("home_view_all"),
+                modifier = Modifier.heightIn(min = VaultroidSpacing.D48)
+                    .testTag(if (history) "home_view_all_transactions" else "home_view_all"),
             ) {
-                Text(stringResource(R.string.home_view_all))
+                Text(
+                    stringResource(if (history) R.string.home_view_all_transactions else R.string.home_view_all),
+                    Modifier.weight(1f, fill = false),
+                )
                 Icon(painterResource(VaultroidIcons.Forward), null, Modifier.size(VaultroidSpacing.D20))
             }
         }
@@ -175,13 +187,9 @@ private fun AccountState(status: SectionState, onRetry: () -> Unit, reduceMotion
 }
 
 @Composable
-private fun HistoryHeader(state: HomeUiState, onRetry: () -> Unit, reduceMotion: Boolean) {
+private fun HistoryHeader(state: HomeUiState, onRetry: () -> Unit, reduceMotion: Boolean, onViewAll: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12)) {
-        Text(
-            stringResource(R.string.home_transactions),
-            modifier = Modifier.testTag("home_transactions").semantics { heading() },
-            style = MaterialTheme.typography.titleMedium,
-        )
+        SectionTitle(history = true, onViewAll = onViewAll)
         when (state.historyState) {
             SectionState.Loading -> LoadingRows(accounts = false, reduceMotion = reduceMotion)
             SectionState.Ready -> if (state.transactions.isEmpty()) {

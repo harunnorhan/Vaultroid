@@ -12,6 +12,8 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode.TRY
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
 import io.github.harunnorhan.vaultroid.core.domain.banking.Transaction
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionCategory
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryCursor
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryQuery
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionStatus
@@ -196,6 +198,23 @@ class HomeViewModelTest {
         banking.history(first).send(Success(listOf(entry(first))))
         assertEquals(SectionState.Ready, home.state.value.historyState)
         assertNotEquals(initial.accounts.first().key, home.state.value.accounts.first().key)
+    }
+
+    @Test
+    fun onlyCurrentMergedPreviewKeysOpenTheFullCompositeTransaction() = runTest {
+        val home = populated()
+        val rows = home.state.value.transactions
+        val firstKey = rows.first().key
+        val secondKey = rows.last().key
+        assertEquals(entry(first).id, home.transactionIdFor(firstKey))
+        assertEquals(entry(second).id, home.transactionIdFor(secondKey))
+        banking.history(second).send(Success((5 downTo 1).map { entry(second, it) }))
+        assertNull(home.transactionIdFor(firstKey))
+        assertNull(home.transactionIdFor(secondKey))
+        val latest = home.state.value.transactions.first().key
+        assertEquals(entry(second, 5).id, home.transactionIdFor(latest))
+        home.setActive(false)
+        assertNull(home.transactionIdFor(latest))
     }
 
     @Test
@@ -450,6 +469,12 @@ class HomeViewModelTest {
 
         override suspend fun getAccount(id: AccountId): Nothing = error("Unexpected single-account read")
         override suspend fun getTransaction(id: TransactionId): Nothing = error("Unexpected single-transaction read")
+        override fun observeHistoryChanges(): Nothing = error("Unexpected history observation")
+        override suspend fun getHistoryPage(
+            query: TransactionHistoryQuery,
+            after: TransactionHistoryCursor?,
+            pageSize: Int,
+        ): Nothing = error("Unexpected history page")
     }
 
     // Deliberately retain the callback so tests can deliver a late result even after cancellation.

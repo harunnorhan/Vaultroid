@@ -175,75 +175,112 @@ private fun AccountBalances(account: AccountRow, visible: Boolean) {
     }
 }
 
+fun TransactionDirection.labelRes() = when (this) {
+    TransactionDirection.Incoming -> R.string.financial_incoming
+    TransactionDirection.Outgoing -> R.string.financial_outgoing
+    TransactionDirection.Neutral -> R.string.financial_neutral
+}
+
+fun TransactionCategory.labelRes() = when (this) {
+    TransactionCategory.Transfer -> R.string.financial_transfer
+    TransactionCategory.Fee -> R.string.financial_fee
+    TransactionCategory.Purchase -> R.string.financial_purchase
+    TransactionCategory.Unknown -> R.string.financial_uncategorized
+}
+
+fun TransactionStatus.labelRes() = when (this) {
+    TransactionStatus.Booked -> R.string.financial_booked
+    TransactionStatus.Pending -> R.string.financial_pending
+    TransactionStatus.Unknown -> R.string.financial_unknown_status
+}
+
+fun TransactionCategory.iconRes() = when (this) {
+    TransactionCategory.Purchase -> VaultroidIcons.Shopping
+    TransactionCategory.Transfer -> VaultroidIcons.Transfer
+    TransactionCategory.Fee -> VaultroidIcons.Receipt
+    TransactionCategory.Unknown -> VaultroidIcons.Account
+}
+
 @Composable
-fun TransactionItem(transaction: TransactionRow, visible: Boolean, modifier: Modifier = Modifier) {
-    val direction = when (transaction.direction) {
-        TransactionDirection.Incoming -> R.string.financial_incoming
-        TransactionDirection.Outgoing -> R.string.financial_outgoing
-        TransactionDirection.Neutral -> R.string.financial_neutral
-    }
-    val icon = when (transaction.category) {
-        TransactionCategory.Purchase -> VaultroidIcons.Shopping
-        TransactionCategory.Transfer -> VaultroidIcons.Transfer
-        TransactionCategory.Fee -> VaultroidIcons.Receipt
-        TransactionCategory.Unknown -> VaultroidIcons.Account
-    }
-    Column(modifier.fillMaxWidth().semantics(mergeDescendants = true) {}) {
+fun TransactionItem(
+    transaction: TransactionRow,
+    visible: Boolean,
+    modifier: Modifier = Modifier,
+    accountLabel: String? = null,
+    selected: Boolean = false,
+    historyZone: ZoneId? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val colors = MaterialTheme.colorScheme
+    val action = if (onClick == null) Modifier else Modifier.clickable(role = Role.Button, onClick = onClick)
+    val history = historyZone != null
+    Column(
+        modifier.fillMaxWidth().then(action).semantics(mergeDescendants = true) {
+            if (selected) isSelected = true
+        },
+    ) {
         BoxWithConstraints(Modifier.fillMaxWidth().padding(bottom = VaultroidSpacing.D12)) {
-            val stacked = maxWidth < 320.dp * LocalDensity.current.fontScale
+            val stacked = maxWidth < 320.dp * LocalDensity.current.fontScale ||
+                (history && visible && transaction.amount.minorUnits.toString().length > 10)
             Column(verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12)) {
+                    val badge = if (history) {
+                        Modifier.background(colors.primary.copy(alpha = 0.09f), CircleShape)
+                    } else {
+                        Modifier.background(colors.surface, MaterialTheme.shapes.medium)
+                    }
                     Box(
-                        Modifier.size(VaultroidSpacing.D48)
-                            .background(MaterialTheme.colorScheme.surface, MaterialTheme.shapes.medium),
+                        Modifier.size(VaultroidSpacing.D48).then(badge)
+                            .then(if (selected) Modifier.border(1.dp, colors.primary, CircleShape) else Modifier),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(painterResource(icon), contentDescription = null)
+                        Icon(
+                            painterResource(transaction.category.iconRes()), contentDescription = null,
+                            tint = if (history) colors.primary else colors.onSurface,
+                        )
                     }
-                    TransactionDetails(transaction, Modifier.weight(1f))
-                    if (!stacked) TransactionAmount(transaction, visible, direction, Modifier.weight(0.85f))
+                    TransactionDetails(transaction, accountLabel, history, Modifier.weight(1f))
+                    if (!stacked) TransactionAmount(transaction, visible, historyZone, Modifier.weight(0.85f))
                 }
                 if (stacked) {
-                    TransactionAmount(transaction, visible, direction, Modifier.align(Alignment.End))
+                    TransactionAmount(transaction, visible, historyZone, Modifier.align(Alignment.End))
                 }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+        HorizontalDivider(color = if (selected) colors.primary else colors.outlineVariant)
     }
 }
 
 @Composable
-private fun TransactionAmount(transaction: TransactionRow, visible: Boolean, direction: Int, modifier: Modifier) {
-    Amount(
-        money = transaction.amount,
-        visible = visible,
-        style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End),
-        modifier = modifier,
-        color = if (visible && transaction.direction == TransactionDirection.Incoming) {
-            MaterialTheme.colorScheme.primary
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        },
-        signed = true,
-        description = stringResource(direction),
-    )
+private fun TransactionAmount(transaction: TransactionRow, visible: Boolean, historyZone: ZoneId?, modifier: Modifier) {
+    Column(modifier, horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D4)) {
+        Amount(
+            money = transaction.amount,
+            visible = visible,
+            style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold, textAlign = TextAlign.End),
+            color = if (visible && transaction.direction == TransactionDirection.Incoming) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+            signed = true,
+            description = stringResource(transaction.direction.labelRes()),
+        )
+        val instant = transaction.bookedAt
+        if (historyZone != null && instant != null) {
+            val locale = LocalConfiguration.current.locales[0]
+            Text(
+                remember(instant, locale, historyZone) { formatHistoryTime(instant, locale, historyZone) },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
 }
 
 @Composable
-private fun TransactionDetails(transaction: TransactionRow, modifier: Modifier) {
-    val category = stringResource(
-        when (transaction.category) {
-            TransactionCategory.Transfer -> R.string.financial_transfer
-            TransactionCategory.Fee -> R.string.financial_fee
-            TransactionCategory.Purchase -> R.string.financial_purchase
-            TransactionCategory.Unknown -> R.string.financial_uncategorized
-        },
-    )
-    val status = when (transaction.status) {
-        TransactionStatus.Booked -> R.string.financial_booked
-        TransactionStatus.Pending -> R.string.financial_pending
-        TransactionStatus.Unknown -> R.string.financial_unknown_status
-    }
+private fun TransactionDetails(transaction: TransactionRow, accountLabel: String?, history: Boolean, modifier: Modifier) {
+    val category = stringResource(transaction.category.labelRes())
     val merchant = transaction.merchant?.takeIf { it.isNotBlank() }
     val detail = MaterialTheme.typography.labelSmall
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -252,12 +289,13 @@ private fun TransactionDetails(transaction: TransactionRow, modifier: Modifier) 
         FlowRow(horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
             if (merchant != null) Text(category, style = detail, color = secondary)
             Text(
-                text = stringResource(status),
+                text = stringResource(transaction.status.labelRes()),
                 style = detail,
                 color = if (transaction.status == TransactionStatus.Booked) secondary else VaultroidColors.Warning,
             )
         }
-        transaction.bookedAt?.let { instant ->
+        if (accountLabel != null) Text(accountLabel, style = detail, color = secondary)
+        if (!history) transaction.bookedAt?.let { instant ->
             val locale = LocalConfiguration.current.locales[0]
             val zone = ZoneId.systemDefault()
             val date = remember(instant, locale, zone) { formatBookingTime(instant, locale, zone) }

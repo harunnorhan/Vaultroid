@@ -4,6 +4,8 @@ import io.github.harunnorhan.vaultroid.core.database.repository.RoomAccountRepos
 import io.github.harunnorhan.vaultroid.core.database.repository.RoomTransactionRepository
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryCursor
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionHistoryQuery
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import java.io.IOException
 import kotlinx.coroutines.CancellationException
@@ -42,6 +44,31 @@ class BankingRepositoryTest {
     }
 
     @Test
+    fun historyRequestsRejectOutOfBoundsSizesAndCrossQueryCursorsBeforeStorage() {
+        val query = TransactionHistoryQuery()
+        current = TestGrant()
+        for (size in listOf(Int.MIN_VALUE, 0, 51, Int.MAX_VALUE)) {
+            assertThrows(IllegalArgumentException::class.java) {
+                runTest { transactions.getHistoryPage(query, pageSize = size) }
+            }
+        }
+        val cursor = TransactionHistoryCursor(query, null, transaction)
+        assertThrows(IllegalArgumentException::class.java) {
+            runTest { transactions.getHistoryPage(TransactionHistoryQuery(accountId = account), cursor) }
+        }
+    }
+
+    @Test
+    fun changeSignalIsPinnedAtCreationEvenForSameOwnerReauthentication() = runTest {
+        val original = TestGrant()
+        current = original
+        val flow = transactions.observeHistoryChanges()
+        original.ended.complete(Unit)
+        current = TestGrant()
+        assertEquals(Failure.Unauthorized, flow.first())
+    }
+
+    @Test
     fun expectedStorageFailuresStayTyped() = runTest {
         current = TestGrant()
         failure = InvalidBankingData()
@@ -71,5 +98,7 @@ class BankingRepositoryTest {
         assertEquals(expected, accounts.getAccount(account))
         assertEquals(expected, transactions.observeTransactions(account, 2).first())
         assertEquals(expected, transactions.getTransaction(transaction))
+        assertEquals(expected, transactions.observeHistoryChanges().first())
+        assertEquals(expected, transactions.getHistoryPage(TransactionHistoryQuery()))
     }
 }
