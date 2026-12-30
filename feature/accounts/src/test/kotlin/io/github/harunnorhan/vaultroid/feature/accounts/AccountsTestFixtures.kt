@@ -3,6 +3,7 @@ package io.github.harunnorhan.vaultroid.feature.accounts
 import io.github.harunnorhan.vaultroid.core.domain.banking.Account
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountRepository
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingPreview
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode.TRY
 import io.github.harunnorhan.vaultroid.core.domain.banking.Money
@@ -48,15 +49,16 @@ internal class TestGrant : FinancialGrant {
 }
 
 internal class TestBanking : AccountRepository, TransactionRepository {
-    val lists = mutableListOf<Observation<Account>>()
-    val histories = mutableListOf<Observation<Transaction>>()
+    val lists = mutableListOf<Observation<List<Account>>>()
+    val histories = mutableListOf<PreviewObservation>()
     val selected = mutableListOf<AccountId>()
 
-    override fun observeAccounts() = Observation<Account>().also { lists.add(it) }
-    override fun observeTransactions(accountId: AccountId, limit: Int): Flow<BankingResult<List<Transaction>>> {
+    override fun observeAccounts() = Observation<List<Account>>().also { lists.add(it) }
+    override fun observeTransactions(accountId: AccountId, limit: Int): Nothing = error("Independent preview")
+    override fun observePreview(accountId: AccountId?, limit: Int): Flow<BankingResult<BankingPreview>> {
         assertEquals(5, limit)
-        selected.add(accountId)
-        return Observation<Transaction>().also { histories.add(it) }
+        selected.add(checkNotNull(accountId))
+        return PreviewObservation(accountId).also { histories.add(it) }
     }
 
     override suspend fun getAccount(id: AccountId): Nothing = error("Unexpected single-account lookup")
@@ -70,12 +72,12 @@ internal class TestBanking : AccountRepository, TransactionRepository {
 }
 
 /** Retain the callback so a test can deliberately deliver a result after cancellation. */
-internal class Observation<T> : Flow<BankingResult<List<T>>> {
-    private lateinit var callback: FlowCollector<BankingResult<List<T>>>
+internal open class Observation<T> : Flow<BankingResult<T>> {
+    private lateinit var callback: FlowCollector<BankingResult<T>>
     var cancelled = false
         private set
 
-    override suspend fun collect(collector: FlowCollector<BankingResult<List<T>>>) {
+    override suspend fun collect(collector: FlowCollector<BankingResult<T>>) {
         callback = collector
         try {
             awaitCancellation()
@@ -84,5 +86,15 @@ internal class Observation<T> : Flow<BankingResult<List<T>>> {
         }
     }
 
-    suspend fun send(value: BankingResult<List<T>>) = callback.emit(value)
+    suspend fun emit(value: BankingResult<T>) = callback.emit(value)
+}
+
+internal class PreviewObservation(private val selected: AccountId) : Observation<BankingPreview>() {
+    suspend fun send(
+        history: BankingResult<List<Transaction>>,
+        accounts: List<Account> = listOf(daily, savings),
+    ) {
+        val windows = if (accounts.any { it.id == selected }) mapOf(selected to history) else emptyMap()
+        emit(BankingResult.Success(BankingPreview(accounts, windows)))
+    }
 }

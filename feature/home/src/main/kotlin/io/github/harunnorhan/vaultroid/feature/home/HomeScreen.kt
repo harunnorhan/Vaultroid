@@ -59,6 +59,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     reduceMotion: Boolean = false,
     onViewAll: () -> Unit = {},
+    onTransfer: () -> Unit = {},
     onAccount: (Long) -> Unit = {},
     onViewAllTransactions: () -> Unit = {},
     onTransaction: (Long) -> Unit = {},
@@ -91,7 +92,7 @@ fun HomeScreen(
                 item("account_notice") { Notice(stringResource(R.string.home_accounts_stale), onRetry) }
             }
             item("balance") { BalanceOverview(state.totals, state.amountsVisible, onToggleAmounts) }
-            item("actions") { QuickActions() }
+            item("actions") { QuickActions(if (showHistory) onTransfer else null) }
             if (twoColumns && showHistory) {
                 // Use one vertical scroll owner. Both sections follow the same TalkBack order as the phone.
                 item("sections") {

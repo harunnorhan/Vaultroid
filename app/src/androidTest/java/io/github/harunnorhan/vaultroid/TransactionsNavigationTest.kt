@@ -26,6 +26,7 @@ import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidTheme
 import io.github.harunnorhan.vaultroid.core.domain.banking.Account
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountRepository
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingPreview
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
@@ -49,6 +50,7 @@ import io.github.harunnorhan.vaultroid.navigation.TransactionDetails
 import java.time.Instant
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -91,10 +93,15 @@ class TransactionsNavigationTest {
 
     private val repository = object : AccountRepository, TransactionRepository {
         override fun observeAccounts() = watch("accounts", accounts)
-        override fun observeTransactions(accountId: AccountId, limit: Int) = watch(
-            accounts.single { it.id == accountId }.label,
-            listOf(first, second).filter { it.id.accountId == accountId }.take(limit),
-        )
+        override fun observeTransactions(accountId: AccountId, limit: Int): Nothing = error("Independent history")
+        override fun observePreview(accountId: AccountId?, limit: Int): Flow<BankingResult<BankingPreview>> {
+            check(limit == 5)
+            val scope = accounts.filter { accountId == null || it.id == accountId }
+            val windows = scope.associate { account ->
+                account.id to Success(listOf(first, second).filter { it.id.accountId == account.id })
+            }
+            return watch(if (accountId == null) "home" else scope.single().label, BankingPreview(accounts, windows))
+        }
 
         override fun observeHistoryChanges() = watch("history", Unit)
         override suspend fun getHistoryPage(
@@ -120,7 +127,7 @@ class TransactionsNavigationTest {
     }
 
     private val factory = viewModelFactory {
-        initializer { HomeViewModel(repository, repository, grant) }
+        initializer { HomeViewModel(repository, grant) }
         initializer { AccountsViewModel(repository, repository, grant) }
         initializer { TransactionsViewModel(repository, repository, grant) }
         initializer { AmountVisibilityViewModel(grant) }
@@ -158,7 +165,7 @@ class TransactionsNavigationTest {
     @Test
     fun directPreviewDetailsReturnToTheirSourceAndShareVisibility() {
         render()
-        assertObservers("accounts", "Daily", "Travel")
+        assertObservers("home")
         compose.onNodeWithTag("home_visibility").performClick()
         val row = inList("home_scroll", "home_transaction_row", "Ferry")
         val old = checkNotNull(row.fetchSemanticsNode().config[SemanticsActions.OnClick].action)
@@ -167,15 +174,15 @@ class TransactionsNavigationTest {
         compose.onNodeWithTag("transaction_details").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show amounts").assertIsDisplayed()
         pressBack()
-        assertObservers("accounts", "Daily", "Travel")
+        assertObservers("home")
         compose.runOnIdle { old() }
         inList("home_scroll", "home_account_row", "Daily").performClick()
-        assertObservers("accounts", "Daily")
+        assertObservers("Daily")
         inList("account_details", "account_transaction", "Cafe").performClick()
         assertObservers("history")
         compose.onNodeWithContentDescription("Show amounts").performClick()
         pressBack()
-        assertObservers("accounts", "Daily")
+        assertObservers("Daily")
         compose.onNodeWithContentDescription("Hide amounts").assertIsDisplayed()
         compose.runOnIdle {
             assertTrue(queries.isEmpty())
@@ -235,7 +242,7 @@ class TransactionsNavigationTest {
         click("Profile")
         assertObservers()
         click("Home")
-        assertObservers("accounts", "Daily", "Travel")
+        assertObservers("home")
         inList("home_scroll", "home_visibility").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show amounts").assertIsDisplayed()
     }
@@ -258,7 +265,7 @@ class TransactionsNavigationTest {
         compose.onNodeWithText("Transaction unavailable").assertIsDisplayed()
         assertObservers()
         click("Home")
-        assertObservers("accounts", "Daily", "Travel")
+        assertObservers("home")
         val absent = AccountId("foreign", daily.id.value)
         compose.runOnIdle { nav.navigate(AccountTransactionHistory(absent)) }
         compose.onNodeWithText("Transactions unavailable").assertIsDisplayed()

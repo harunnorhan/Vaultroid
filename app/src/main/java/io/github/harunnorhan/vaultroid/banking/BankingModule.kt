@@ -27,7 +27,14 @@ internal object BankingStorageModule {
 internal object BankingModule {
     @Provides
     @ActivityRetainedScoped
-    fun reader(store: DemoBankingStore): DemoSessionReader = DemoSessionReader(store::onGranted, store::onReleased)
+    fun consumer() = BankingConsumer()
+
+    @Provides
+    @ActivityRetainedScoped
+    fun reader(store: DemoBankingStore, consumer: BankingConsumer) = DemoSessionReader(
+        onGranted = { store.onGranted(it, consumer) },
+        onReleased = { identity, logout -> store.onReleased(identity, consumer, logout) },
+    )
 
     @Provides
     @ActivityRetainedScoped

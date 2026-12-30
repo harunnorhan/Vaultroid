@@ -42,5 +42,8 @@ tasks.register("qualityCheck") {
         ":feature:transactions:assembleDebug",
         ":feature:transactions:lintDebug",
         ":feature:transactions:testDebugUnitTest",
+        ":feature:transfer:assembleDebug",
+        ":feature:transfer:lintDebug",
+        ":feature:transfer:testDebugUnitTest",
     )
 }

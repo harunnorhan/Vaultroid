@@ -39,7 +39,9 @@ class SignInViewModel internal constructor(
     private var expiryJob: Job? = null
 
     init {
-        reader.attach(state, ::checkExpiry)
+        reader.attach(state, ::checkExpiry, foreground = { !backgrounded }) {
+            timeouts?.let { it.expiredAt(now()) == null } == true
+        }
     }
 
     @MainThread

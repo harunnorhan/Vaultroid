@@ -12,6 +12,13 @@ import kotlinx.coroutines.flow.Flow
  */
 interface TransactionRepository {
     /**
+     * All authorized accounts and up to [limit] newest transactions per requested account in
+     * one snapshot. A null [accountId] requests every window. A missing selection yields no
+     * window, while a member with no history has a successful empty window. Limit is 1..50.
+     */
+    fun observePreview(accountId: AccountId? = null, limit: Int = 5): Flow<BankingResult<BankingPreview>>
+
+    /**
      * Emits independent, read-only snapshots of at most [limit] transactions for [accountId].
      * Order by booking time descending, with undated transactions last. Break ties, including
      * among undated transactions, by the unmodified transaction ID value in ascending string

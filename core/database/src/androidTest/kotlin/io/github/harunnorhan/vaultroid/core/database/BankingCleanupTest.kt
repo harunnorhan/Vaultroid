@@ -1,5 +1,7 @@
 package io.github.harunnorhan.vaultroid.core.database
 
+import android.database.sqlite.SQLiteAccessPermException
+import android.database.sqlite.SQLiteReadOnlyDatabaseException
 import androidx.room.Room
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -8,6 +10,13 @@ import io.github.harunnorhan.vaultroid.core.database.mapper.toEntity
 import io.github.harunnorhan.vaultroid.core.domain.auth.DemoIdentity
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
+import io.github.harunnorhan.vaultroid.core.domain.banking.ConfirmationMode
+import io.github.harunnorhan.vaultroid.core.domain.banking.Money
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransferCommand
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransferOperation
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransferOperationId
+import io.github.harunnorhan.vaultroid.core.domain.banking.TransferStatus
+import java.util.UUID
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -25,7 +34,7 @@ class BankingCleanupTest {
     private val database = Room.inMemoryDatabaseBuilder(
         InstrumentationRegistry.getInstrumentation().targetContext,
         VaultroidDatabase::class.java,
-    ).build()
+    ).addCallback(TransferIntegrity).build()
     private val identity = DemoIdentity("demo-reviewer")
     private val fixtures = DemoBankingFixtures(identity.subjectId)
     private val everyday = fixtures.accounts.first()
@@ -105,6 +114,122 @@ class BankingCleanupTest {
         }
     }
 
+    private fun command() = TransferCommand(
+        TransferOperationId.random(), everyday.id, fixtures.accounts[1].id, Money(25000L, everyday.currency),
+    )
+
+    @Test
+    fun closingGenerationAllowsExistingReadersButBlocksTransfersAndNewConsumers() = runBlocking {
+        withTimeout(10_000) {
+            val store = DemoBankingStore(lazyOf(database), this)
+            val first = Session(store)
+            val peer = Session(store)
+            assertFalse(store.isLedgerOpen(first.grant))
+            assertEquals(LedgerAccess.Ready, store.openLedger(first.grant, false))
+            assertTrue(store.isLedgerOpen(first.grant))
+            val request = command()
+            val transfers = store.transfers(first.grant)
+            val result = transfers.confirm(request, ConfirmationMode.New) as Success
+            assertEquals(TransferStatus.Succeeded, (result.value as TransferOperation).status)
+            first.release(true)
+            val next = Session(store)
+            assertFalse(store.isLedgerOpen(first.grant))
+            assertFalse(store.isLedgerOpen(peer.grant))
+            assertFalse(store.isLedgerOpen(next.grant))
+            assertEquals(LedgerAccess.Unavailable, store.openLedger(next.grant, true))
+            assertEquals(Failure.Unauthorized, transfers.confirm(request, ConfirmationMode.New))
+            assertEquals(Failure.Forbidden, store.transfers(peer.grant).confirm(command(), ConfirmationMode.New))
+            assertEquals(Success(result.value), store.transfers(peer.grant).operation(request.operationId))
+            assertTrue(database.resets().ticket("demo", identity.subjectId) != null)
+            peer.release(false)
+            assertEquals(LedgerAccess.Ready, store.openLedger(next.grant, false))
+            assertEquals(Success(everyday), next.accounts.getAccount(everyday.id))
+            assertEquals(Failure.NotFound, store.transfers(next.grant).operation(request.operationId))
+            assertEquals(null, database.resets().ticket("demo", identity.subjectId))
+            next.release(false)
+        }
+    }
+
+    @Test
+    fun fileReopenRequiresDecisionAndFailedDeletionKeepsMarkerUntilNextOpen() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val name = "reset-${UUID.randomUUID()}.db"
+        suspend fun openTestLedger(block: suspend (VaultroidDatabase) -> Unit) {
+            val db = VaultroidDatabase.open(context, name)
+            try {
+                block(db)
+            } finally {
+                db.close()
+            }
+        }
+        val request = command()
+        val owner = identity.subjectId
+        openTestLedger { db ->
+            val store = DemoBankingStore(lazyOf(db), this)
+            val first = Session(store)
+            assertEquals(LedgerAccess.Ready, store.openLedger(first.grant, false))
+            val saved = store.transfers(first.grant).confirm(request, ConfirmationMode.New) as Success
+            assertEquals(TransferStatus.Succeeded, (saved.value as TransferOperation).status)
+            first.release(false)
+        }
+        openTestLedger { db ->
+            val store = DemoBankingStore(lazyOf(db), this)
+            val fresh = Session(store)
+            assertEquals(LedgerAccess.DecisionRequired, store.openLedger(fresh.grant, false))
+            assertEquals(Failure.Unavailable, fresh.accounts.getAccount(everyday.id))
+            assertEquals(LedgerAccess.Ready, store.openLedger(fresh.grant, true))
+            val reloaded = store.transfers(fresh.grant).operation(request.operationId) as Success
+            assertEquals(TransferStatus.Succeeded, reloaded.value.status)
+            db.openHelper.writableDatabase.execSQL(
+                "CREATE TEMP TRIGGER fail_reset BEFORE DELETE ON accounts BEGIN SELECT RAISE(ABORT, 'test'); END",
+            )
+            fresh.release(true)
+            coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            assertTrue(db.resets().ticket("demo", owner) != null)
+            assertTrue(db.operations().exists("demo", owner))
+            val blocked = Session(store)
+            assertEquals(LedgerAccess.Unavailable, store.openLedger(blocked.grant, true))
+            // Close with a durable marker, just as a process could stop before a retry.
+        }
+        openTestLedger { db ->
+            val store = DemoBankingStore(lazyOf(db), this)
+            val last = Session(store)
+            assertEquals(LedgerAccess.Ready, store.openLedger(last.grant, false))
+            assertFalse(db.operations().exists("demo", owner))
+            assertEquals(null, db.resets().ticket("demo", owner))
+            assertEquals(Success(everyday), last.accounts.getAccount(everyday.id))
+            last.release(false)
+        }
+    }
+
+    @Test
+    fun readOnlyOrDeniedMarkerStorageKeepsTheNextGenerationBlocked() = runBlocking {
+        for (failure in listOf(SQLiteReadOnlyDatabaseException(), SQLiteAccessPermException())) {
+            val original = LedgerGrant()
+            val next = LedgerGrant()
+            var readOnly = true
+            var deleted = false
+            val partitions = DemoPartitions(this, { _, ticket ->
+                if (readOnly) throw failure
+                ticket
+            }) { _, _ -> deleted = true }
+            val owner = original.ownerId
+            partitions.acquire(owner, original)
+            partitions.access(original, {}) {}
+            partitions.release(owner, original, logout = true)
+            partitions.acquire(owner, next)
+            coroutineContext[kotlinx.coroutines.Job]!!.children.toList().forEach { it.join() }
+            val guard = BankingReadGuard({ next }) { partitions.access(next, {}) {} }
+            assertEquals(Failure.Unavailable, guard.read<Unit> { error("Access before reset") })
+            assertFalse(partitions.writable(original))
+            assertFalse(partitions.writable(next))
+            assertFalse(deleted)
+            readOnly = false
+            partitions.access(next, { check(deleted) }) {}
+            assertTrue(partitions.writable(next))
+        }
+    }
+
     private fun changeBalance() {
         database.openHelper.writableDatabase.execSQL("UPDATE accounts SET bookedMinor = -95 WHERE accountId = 'everyday'")
     }
@@ -116,7 +241,8 @@ class BankingCleanupTest {
 
     private inner class Session(private val store: DemoBankingStore) : BankingSessionAccess {
         private val revoked = CompletableDeferred<Unit>()
-        private val grant = object : BankingSessionAccess.Grant {
+        val grant = object : BankingSessionAccess.WriteGrant {
+            override suspend fun canWrite() = isCurrent()
             override val ownerId = identity.subjectId
             override val provider = DemoBankingStore.PROVIDER
             override suspend fun isCurrent() = !revoked.isCompleted
@@ -124,7 +250,7 @@ class BankingCleanupTest {
         }
 
         init {
-            store.onGranted(identity)
+            store.onGranted(identity, grant)
         }
 
         val accounts = store.accounts(this)
@@ -134,7 +260,7 @@ class BankingCleanupTest {
 
         fun release(logout: Boolean) {
             revoked.complete(Unit)
-            store.onReleased(identity, logout)
+            store.onReleased(identity, grant, logout)
         }
     }
 }

@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.harunnorhan.vaultroid.core.domain.banking.Account
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountRepository
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingPreview
+import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Failure
 import io.github.harunnorhan.vaultroid.core.domain.banking.BankingResult.Success
 import io.github.harunnorhan.vaultroid.core.domain.banking.CurrencyCode
@@ -13,7 +15,6 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
 import io.github.harunnorhan.vaultroid.core.financialui.FinancialGrant
 import io.github.harunnorhan.vaultroid.core.financialui.toRow
-import io.github.harunnorhan.vaultroid.core.financialui.withoutAccount
 import java.util.Collections
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -34,25 +35,17 @@ class AccountsViewModel(
     private val mutableState = MutableStateFlow(AccountsUiState())
     val state: StateFlow<AccountsUiState> = mutableState.asStateFlow()
 
-    // Object identity distinguishes two visits to A even when a rapid A → B → A reuses the same ID.
     private class Selection(val id: AccountId?) {
         var missing = id == null
-        var history: Job? = null
         val keys = mutableMapOf<TransactionId, Long>()
-
-        fun clearHistory() {
-            val previous = history
-            history = null
-            keys.clear()
-            previous?.cancel()
-        }
     }
 
     private var selection: Selection? = null
     private var members = emptyMap<AccountId, Account>()
     private val accountKeys = mutableMapOf<AccountId, Long>()
     private var nextKey = 0L
-    private var accountJob: Job? = null
+    private var observation: Job? = null
+    private var previewing: Selection? = null
     private var activeGrant: FinancialGrant? = grant
     private var observing = true
     private val watcher = viewModelScope.launch(start = CoroutineStart.LAZY) {
@@ -63,19 +56,19 @@ class AccountsViewModel(
 
     init {
         watcher.start()
-        if (activeGrant != null) observeAccounts()
+        if (activeGrant != null) observe(null)
     }
 
     fun canRender() = observing && activeGrant?.isActive() == true
 
-    /** Transactions may cover this graph without popping it. Keep only the original grant watcher. */
+    /** Nested features may cover this graph without popping it. Keep only the original grant watcher. */
     fun setActive(active: Boolean) {
         if (activeGrant == null || active == observing) return
         observing = active
         if (active) {
-            observeAccounts()
+            observe(null)
         } else {
-            stopObservations()
+            stopObservation()
             mutableState.value = AccountsUiState()
         }
     }
@@ -117,9 +110,8 @@ class AccountsViewModel(
     }
 
     private fun select(next: Selection?) {
-        selection?.clearHistory()
         selection = next
-        publishList(state.value.list, AccountDetailsUiState())
+        publish(state.value.list, AccountDetailsUiState())
     }
 
     fun emphasize(currency: CurrencyCode?) {
@@ -140,15 +132,16 @@ class AccountsViewModel(
             if (state.value !== snapshot || !authorized() || state.value !== snapshot) return@launch
             when (snapshot.list.status) {
                 AccountsStatus.Unavailable, AccountsStatus.Stale -> {
-                    publishList(AccountListUiState(emphasized = snapshot.list.emphasized))
-                    observeAccounts()
+                    publish(AccountListUiState(emphasized = snapshot.list.emphasized), AccountDetailsUiState())
+                    observe(null)
                 }
                 AccountsStatus.Ready -> {
                     val current = selection ?: return@launch
                     val status = snapshot.details.historyStatus
                     if (status != AccountsStatus.Unavailable && status != AccountsStatus.Stale) return@launch
-                    current.clearHistory()
-                    publishList(snapshot.list, snapshot.details.copy(transactions = emptyList()))
+                    current.keys.clear()
+                    publish(snapshot.list, snapshot.details)
+                    observe(current)
                 }
                 else -> Unit
             }
@@ -163,40 +156,73 @@ class AccountsViewModel(
         return canRender()
     }
 
-    private fun observeAccounts() {
-        val previous = accountJob
+    // After membership is confirmed, replace the account-only observer with one transactional
+    // preview. When details close or lose access, return to the account-only observer.
+    private fun observe(request: Selection?) {
+        val previous = observation
         val next = viewModelScope.launch(start = CoroutineStart.LAZY) {
             val owner = coroutineContext.job
-            if (!authorized() || accountJob !== owner) return@launch
-            accounts.observeAccounts().collect { result ->
-                if (accountJob !== owner || !authorized() || accountJob !== owner) return@collect
-                when (result) {
-                    is Success -> updateAccounts(result.value)
-                    is Failure -> accountFailure(result)
+            suspend fun valid() = observation === owner && authorized() && observation === owner
+            if (!valid()) return@launch
+            if (request == null) {
+                accounts.observeAccounts().collect { result ->
+                    if (!valid()) return@collect
+                    when (result) {
+                        is Success -> updateAccounts(BankingPreview(result.value, emptyMap()))
+                        is Failure -> accountFailure(result)
+                    }
+                }
+            } else {
+                transactions.observePreview(checkNotNull(request.id), PREVIEW_LIMIT).collect { result ->
+                    if (!valid() || request !== selection) return@collect
+                    when (result) {
+                        is Success -> updateAccounts(result.value)
+                        is Failure -> accountFailure(result)
+                    }
                 }
             }
         }
-        accountJob = next
+        previewing = request
+        observation = next
         previous?.cancel()
         next.start()
     }
 
-    private fun updateAccounts(snapshot: List<Account>) {
+    private fun updateAccounts(snapshot: BankingPreview) {
         val grant = activeGrant ?: return
-        if (!snapshot.all(grant::owns)) return accountFailure(Failure.Forbidden)
-        val authorized = snapshot.associateBy { it.id }
-        if (authorized.size != snapshot.size) return accountFailure(Failure.InvalidData)
-        members = authorized
+        if (!snapshot.accounts.all(grant::owns)) return accountFailure(Failure.Forbidden)
+        val authorized = snapshot.accounts.associateBy { it.id }
+        if (authorized.size != snapshot.accounts.size) return accountFailure(Failure.InvalidData)
+        val selected = previewing?.id
+        val history = selected?.let(snapshot.histories::get)
+        if (history == Failure.Unauthorized) return deactivate()
+        if (snapshot.histories.keys.any { it != selected || it !in authorized }) return accountFailure(Failure.InvalidData)
+        val denied = history == Failure.NotFound || history == Failure.Forbidden
+        val removed = if (denied) authorized[selected] else null
+        if (removed != null && authorized.size == 1) return accountFailure(Failure.Forbidden)
+        members = if (removed != null) authorized - removed.id else authorized
         accountKeys.keys.retainAll(members.keys)
         val list = accountList(members.values, state.value.list.emphasized) { id ->
             accountKeys.getOrPut(id) { nextKey++ }
         }
-        publishList(list)
+        val safeList = if (removed == null) list else list.copy(
+            totals = Collections.unmodifiableList(list.totals.map {
+                if (it.currency == removed.currency) it.copy(amount = null) else it
+            }),
+        )
+        val result = if (selected != null && selected in members && history == null) Failure.InvalidData else history
+        publish(safeList, state.value.details, result)
     }
 
     private fun accountFailure(failure: Failure) {
         if (failure == Failure.Unauthorized) return deactivate()
-        selection?.clearHistory()
+        if (previewing != null) {
+            previewing = null
+            val failed = observation
+            observation = null
+            failed?.cancel()
+        }
+        selection?.keys?.clear()
         members = emptyMap()
         accountKeys.clear()
         val previous = state.value.list
@@ -205,16 +231,20 @@ class AccountsViewModel(
             failure.restricted -> AccountListUiState(AccountsStatus.Restricted)
             else -> AccountListUiState(AccountsStatus.Unavailable)
         }
-        publishList(list)
+        publish(list, state.value.details)
     }
 
-    private fun publishList(list: AccountListUiState, previous: AccountDetailsUiState = state.value.details) {
+    private fun publish(
+        list: AccountListUiState,
+        previous: AccountDetailsUiState,
+        history: BankingResult<List<Transaction>>? = null,
+    ) {
         if (!canRender()) return deactivate()
         val current = selection
         val details = when {
             current == null -> AccountDetailsUiState()
             current.missing || list.status == AccountsStatus.Restricted -> missing(current)
-            list.status == AccountsStatus.Ready -> resolve(current, previous)
+            list.status == AccountsStatus.Ready -> resolve(current, previous, history)
             list.status == AccountsStatus.Stale && previous.account != null -> previous.copy(
                 status = AccountsStatus.Stale,
                 historyStatus = AccountsStatus.Unselected,
@@ -223,88 +253,58 @@ class AccountsViewModel(
             list.status == AccountsStatus.Loading -> AccountDetailsUiState(AccountsStatus.Loading)
             else -> AccountDetailsUiState(AccountsStatus.Unavailable)
         }
-        val failed = list.status == AccountsStatus.Stale || list.status == AccountsStatus.Unavailable
+        val failed = list.status == AccountsStatus.Stale || list.status == AccountsStatus.Unavailable ||
+            details.historyStatus == AccountsStatus.Stale || details.historyStatus == AccountsStatus.Unavailable
         val version = state.value.retryVersion
         mutableState.value = AccountsUiState(list, details, if (failed) version + 1 else version)
-        if (current != null && selection === current && details.status == AccountsStatus.Ready && current.history == null) {
-            observeHistory(current)
+        if (selection !== current || !canRender()) return
+        if (details.status == AccountsStatus.Ready && previewing !== current) {
+            observe(current)
+        } else if (previewing != null && details.status != AccountsStatus.Ready) {
+            observe(null)
         }
     }
 
     private fun missing(current: Selection): AccountDetailsUiState {
         current.missing = true
-        current.clearHistory()
+        current.keys.clear()
         return AccountDetailsUiState(AccountsStatus.Missing)
     }
 
-    private fun resolve(current: Selection, previous: AccountDetailsUiState): AccountDetailsUiState {
+    private fun resolve(
+        current: Selection,
+        previous: AccountDetailsUiState,
+        history: BankingResult<List<Transaction>>?,
+    ): AccountDetailsUiState {
         val account = members[current.id] ?: return missing(current)
         val row = account.toRow(accountKeys.getValue(account.id))
+        val status = when {
+            history == null -> AccountsStatus.Loading
+            history is Success && history.value.isValidPreview(account.id) &&
+                history.value.all { it.amount.currency == account.currency } -> AccountsStatus.Ready
+            history is Failure && history.restricted -> AccountsStatus.Restricted
+            history is Failure && history.transient && previous.transactions.isNotEmpty() &&
+                previous.account == row && previous.updatedAt == account.updatedAt -> AccountsStatus.Stale
+            else -> AccountsStatus.Unavailable
+        }
+        val entries = if (history is Success && status == AccountsStatus.Ready) history.value else emptyList()
+        current.keys.keys.retainAll(entries.map { it.id }.toSet())
+        val rows = if (status == AccountsStatus.Stale) previous.transactions else {
+            Collections.unmodifiableList(entries.map { it.toRow(current.keys.getOrPut(it.id) { nextKey++ }) })
+        }
         return previous.copy(
             status = AccountsStatus.Ready,
             account = row,
             updatedAt = account.updatedAt,
-            historyStatus = if (current.history == null) AccountsStatus.Loading else previous.historyStatus,
-        )
-    }
-
-    private fun observeHistory(current: Selection) {
-        val id = current.id ?: return
-        val next = viewModelScope.launch(start = CoroutineStart.LAZY) {
-            val owner = coroutineContext.job
-            fun ownsHistory() = current === selection && current.history === owner && id in members
-            if (!authorized() || !ownsHistory()) return@launch
-            transactions.observeTransactions(id, PREVIEW_LIMIT).collect { result ->
-                if (!ownsHistory() || !authorized() || !ownsHistory()) return@collect
-                when {
-                    result == Failure.Unauthorized -> deactivate()
-                    result == Failure.NotFound || result == Failure.Forbidden -> {
-                        if (members.size == 1) return@collect accountFailure(Failure.Forbidden)
-                        val list = state.value.list
-                        val removed = checkNotNull(state.value.details.account)
-                        val remaining = list.accounts.filterNot { it.key == removed.key }
-                        members = members - id
-                        accountKeys.remove(id)
-                        publishList(
-                            list.copy(
-                                accounts = Collections.unmodifiableList(remaining),
-                                totals = list.totals.withoutAccount(removed, remaining),
-                                emphasized = list.emphasized?.takeIf { code -> remaining.any { it.booked.currency == code } },
-                            ),
-                        )
-                    }
-                    result is Failure && result.transient && state.value.details.transactions.isNotEmpty() -> {
-                        val previous = state.value
-                        mutableState.value = previous.copy(
-                            details = previous.details.copy(historyStatus = AccountsStatus.Stale),
-                            retryVersion = previous.retryVersion + 1,
-                        )
-                    }
-                    result is Failure && result.restricted -> publishHistory(current, AccountsStatus.Restricted)
-                    result is Success && result.value.isValidPreview(id) ->
-                        publishHistory(current, AccountsStatus.Ready, result.value)
-                    else -> publishHistory(current, AccountsStatus.Unavailable)
-                }
-            }
-        }
-        current.history = next
-        next.start()
-    }
-
-    private fun publishHistory(current: Selection, status: AccountsStatus, entries: List<Transaction> = emptyList()) {
-        current.keys.keys.retainAll(entries.map { it.id }.toSet())
-        val rows = entries.map { it.toRow(current.keys.getOrPut(it.id) { nextKey++ }) }
-        val previous = state.value
-        mutableState.value = previous.copy(
-            details = previous.details.copy(historyStatus = status, transactions = Collections.unmodifiableList(rows)),
-            retryVersion = if (status == AccountsStatus.Unavailable) previous.retryVersion + 1 else previous.retryVersion,
+            historyStatus = status,
+            transactions = rows,
         )
     }
 
     fun deactivate() {
         if (activeGrant == null) return
         activeGrant = null
-        stopObservations()
+        stopObservation()
         mutableState.value = AccountsUiState(
             AccountListUiState(AccountsStatus.Invalidated),
             AccountDetailsUiState(AccountsStatus.Invalidated),
@@ -312,12 +312,12 @@ class AccountsViewModel(
         watcher.cancel()
     }
 
-    private fun stopObservations() {
+    private fun stopObservation() {
         observing = false
-        val previous = accountJob
-        accountJob = null
-        selection?.clearHistory()
+        val previous = observation
+        observation = null
         selection = null
+        previewing = null
         members = emptyMap()
         accountKeys.clear()
         previous?.cancel()
@@ -327,7 +327,7 @@ class AccountsViewModel(
 }
 
 private val Failure.transient: Boolean
-    get() = this == Failure.Offline || this == Failure.Timeout || this == Failure.Unavailable || this == Failure.RateLimited
+    get() = this == Failure.Offline || this == Failure.Unavailable || this == Failure.Timeout || this == Failure.RateLimited
 
 private val Failure.restricted: Boolean
     get() = this == Failure.Forbidden || this == Failure.NotFound || this == Failure.NotConfigured

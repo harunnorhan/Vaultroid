@@ -2,6 +2,7 @@ package io.github.harunnorhan.vaultroid.core.financialui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -96,29 +97,35 @@ fun VisibilityButton(visible: Boolean, onToggle: () -> Unit, modifier: Modifier 
     }
 }
 
+class FinancialAction(val icon: Int, val label: Int, val onClick: (() -> Unit)? = null)
+
 @Composable
-fun DisabledActions(actions: List<Pair<Int, Int>>, reason: String) {
+fun FinancialActions(actions: List<FinancialAction>, reason: String) {
     val colors = MaterialTheme.colorScheme
     val shape = MaterialTheme.shapes.large
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val columns = if (maxWidth < 268.dp * LocalDensity.current.fontScale) 2 else 4
         val wide = maxWidth >= 600.dp
-        val tile = Modifier.background(colors.surface, shape).border(1.dp, colors.outlineVariant, shape)
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D12),
         ) {
             actions.chunked(columns).forEach { row ->
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8)) {
-                    row.forEach { (icon, label) ->
+                    row.forEach { action ->
+                        val enabled = action.onClick != null
+                        val tile = Modifier.background(colors.surface, shape)
+                            .border(1.dp, if (enabled) colors.primary else colors.outlineVariant, shape)
+                        val interaction = action.onClick?.let { Modifier.clickable(role = Role.Button, onClick = it) }
+                            ?: Modifier.semantics(mergeDescendants = true) {
+                                role = Role.Button
+                                disabled()
+                                stateDescription = reason
+                            }
                         Column(
-                            Modifier.weight(1f).sizeIn(minHeight = VaultroidSpacing.D48)
-                                .then(if (wide) tile.padding(VaultroidSpacing.D12) else Modifier)
-                                .semantics(mergeDescendants = true) {
-                                    role = Role.Button
-                                    disabled()
-                                    stateDescription = reason
-                                },
+                            Modifier.weight(1f).then(interaction)
+                                .sizeIn(minWidth = VaultroidSpacing.D48, minHeight = VaultroidSpacing.D48)
+                                .then(if (wide) tile.padding(VaultroidSpacing.D12) else Modifier),
                             horizontalAlignment = Alignment.CenterHorizontally,
                             verticalArrangement = Arrangement.spacedBy(VaultroidSpacing.D8),
                         ) {
@@ -126,13 +133,13 @@ fun DisabledActions(actions: List<Pair<Int, Int>>, reason: String) {
                                 if (wide) Modifier else Modifier.size(60.dp, 56.dp).then(tile),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                Icon(painterResource(icon), null, tint = colors.primary.copy(alpha = 0.72f))
+                                Icon(painterResource(action.icon), null, tint = colors.primary.copy(alpha = if (enabled) 1f else 0.72f))
                             }
                             Text(
-                                stringResource(label),
+                                stringResource(action.label),
                                 textAlign = TextAlign.Center,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = colors.onSurfaceVariant,
+                                color = if (enabled) colors.primary else colors.onSurfaceVariant,
                             )
                         }
                     }

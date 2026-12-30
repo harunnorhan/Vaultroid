@@ -28,6 +28,7 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.transactionHistoryOrd
 import java.time.Instant
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -191,6 +192,38 @@ class TransactionHistoryRepositoryTest {
                 assertEquals(Failure.NotFound, history.getHistoryPage(pinned))
                 assertEquals(Failure.NotFound, history.getTransaction(first.toDomain().id))
                 assertTrue(history.getHistoryPage(all).page().accounts.isEmpty())
+            } finally {
+                signals.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun committedTransferInvalidatesExistingPagesAndKeepsPinnedFilters() = ledgerTest {
+        val transactions = ledgerTransactions()
+        val outgoing = TransactionHistoryQuery(
+            Pinned(from), direction = TransactionDirection.Outgoing,
+            category = TransactionCategory.Transfer, status = TransactionStatus.Booked,
+        )
+        val transfer = command()
+        coroutineScope {
+            val signals = transactions.observeHistoryChanges().produceIn(this)
+            try {
+                assertEquals(Success(Unit), signals.receive())
+                val prior = transactions.getHistoryPage(all, pageSize = 1).page()
+                assertTrue(prior.next != null)
+                assertTrue(transactions.getHistoryPage(outgoing).page().transactions.isEmpty())
+                execute(transfer)
+                assertEquals(Success(Unit), signals.receive())
+                val refreshed = transactions.getHistoryPage(outgoing).page()
+                assertEquals(listOf(from), refreshed.accounts.map { it.id })
+                assertEquals(transfer.debitId, refreshed.transactions.single().id)
+                assertEquals(-transfer.amount, refreshed.transactions.single().amount)
+                val incoming = transactions.getHistoryPage(TransactionHistoryQuery(Pinned(to))).page()
+                assertEquals(transfer.amount, incoming.transactions.single { it.id == transfer.creditId }.amount)
+                val head = transactions.getHistoryPage(all).page()
+                assertEquals(11, head.transactions.size)
+                assertEquals(head.transactions.sortedWith(transactionHistoryOrder), head.transactions)
             } finally {
                 signals.cancel()
             }

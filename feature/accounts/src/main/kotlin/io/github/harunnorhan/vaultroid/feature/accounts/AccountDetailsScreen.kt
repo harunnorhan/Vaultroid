@@ -35,19 +35,13 @@ import io.github.harunnorhan.vaultroid.core.designsystem.icon.VaultroidIcons
 import io.github.harunnorhan.vaultroid.core.designsystem.theme.VaultroidSpacing
 import io.github.harunnorhan.vaultroid.core.financialui.AccountRow
 import io.github.harunnorhan.vaultroid.core.financialui.Amount
-import io.github.harunnorhan.vaultroid.core.financialui.DisabledActions
+import io.github.harunnorhan.vaultroid.core.financialui.FinancialAction
+import io.github.harunnorhan.vaultroid.core.financialui.FinancialActions
 import io.github.harunnorhan.vaultroid.core.financialui.TransactionItem
 import io.github.harunnorhan.vaultroid.core.financialui.balanceWave
 import io.github.harunnorhan.vaultroid.core.financialui.formatBookingTime
 import java.time.Instant
 import java.time.ZoneId
-
-private val actions = listOf(
-    VaultroidIcons.Transfer to R.string.accounts_send,
-    VaultroidIcons.Plus to R.string.accounts_deposit,
-    VaultroidIcons.Share to R.string.accounts_share,
-    VaultroidIcons.Settings to R.string.accounts_settings,
-)
 
 @Composable
 internal fun AccountDetailsScreen(
@@ -57,6 +51,7 @@ internal fun AccountDetailsScreen(
     onRetry: () -> Unit,
     onViewAllTransactions: () -> Unit,
     onTransaction: (Long) -> Unit,
+    onSend: () -> Unit,
     reduceMotion: Boolean,
     modifier: Modifier,
 ) {
@@ -73,7 +68,17 @@ internal fun AccountDetailsScreen(
             if (account == null) return@LazyColumn
             item("overview") { AccountOverview(account, visible) }
             if (state.status == AccountsStatus.Stale) return@LazyColumn
-            item("actions") { DisabledActions(actions, stringResource(R.string.accounts_disabled)) }
+            item("actions") {
+                FinancialActions(
+                    listOf(
+                        FinancialAction(VaultroidIcons.Transfer, R.string.accounts_send, onSend),
+                        FinancialAction(VaultroidIcons.Plus, R.string.accounts_deposit),
+                        FinancialAction(VaultroidIcons.Share, R.string.accounts_share),
+                        FinancialAction(VaultroidIcons.Settings, R.string.accounts_settings),
+                    ),
+                    stringResource(R.string.accounts_disabled),
+                )
+            }
             item("tabs") { DetailsTabs(state.showInformation, onInformation) }
             if (state.showInformation) {
                 item("info") { AccountInformation(account, checkNotNull(state.updatedAt)) }

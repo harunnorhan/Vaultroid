@@ -114,11 +114,13 @@ class AccountsScreenTest {
         compose.onNodeWithText("Available balance").assertIsDisplayed()
         compose.onNodeWithText("Booked balance").assertIsDisplayed()
         evidence("compact-details")
-        for (label in listOf("Send", "Deposit", "Share IBAN", "Settings")) {
+        details.performScrollToNode(hasText("Send"))
+        compose.onNodeWithText("Send").assert(hasClickAction()).assertHeightIsAtLeast(48.dp).assertWidthIsAtLeast(48.dp)
+        for (label in listOf("Deposit", "Share IBAN", "Settings")) {
             details.performScrollToNode(hasText(label))
             compose.onNodeWithText(label).assertIsNotEnabled().assert(!hasClickAction())
         }
-        compose.onNodeWithText("Quick actions and IBANs are unavailable in Demo.").assertExists()
+        compose.onNodeWithText("Deposits, IBANs and settings are unavailable in Demo.").assertExists()
         for ((index, row) in host.state.details.transactions.withIndex()) {
             val signed = "${row.amount.currency} ${formatMoney(row.amount, locale, signed = true)}"
             details.performScrollToNode(hasText(signed))

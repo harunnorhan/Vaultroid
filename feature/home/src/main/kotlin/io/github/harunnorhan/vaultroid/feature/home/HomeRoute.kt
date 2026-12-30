@@ -16,6 +16,7 @@ fun HomeRoute(
     amountsVisible: Boolean,
     onToggleAmounts: () -> Unit,
     onViewAll: () -> Unit,
+    onTransfer: () -> Unit,
     onAccount: (AccountId) -> Unit,
     onViewAllTransactions: () -> Unit,
     onTransaction: (TransactionId) -> Unit,
@@ -31,6 +32,11 @@ fun HomeRoute(
         onToggleAmounts = { if (onInteraction()) onToggleAmounts() },
         onRetry = { if (onInteraction()) viewModel.retry(snapshot) },
         onViewAll = { if (onInteraction()) onViewAll() },
+        onTransfer = {
+            if (snapshot.accountState == SectionState.Ready && viewModel.canRender(snapshot) && onInteraction()) {
+                onTransfer()
+            }
+        },
         onAccount = { key ->
             if (onInteraction()) viewModel.accountIdFor(key)?.let(onAccount)
         },
