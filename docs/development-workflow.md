@@ -2,23 +2,47 @@
 
 Vaultroid uses `develop` as the default integration branch and `main` for stable releases. The developer owns staging, commits, pushes, GitHub issue and pull request creation, code review, and final merge decisions. Codex plans, implements, and validates within the approved scope. See the [repository engineering instructions](../AGENTS.md).
 
+Read the [engineering direction](engineering-direction.md), [AGENTS.md](../AGENTS.md) and this workflow at the start of each Vaultroid conversation and before every planning or implementation task. On resumption, verify the repository state and baseline, issue, PR, CI results for the relevant revision and outstanding blockers. Record unavailable evidence and resolve conflicts with the developer. Strategic changes require explicit developer approval.
+
+Follow the [mandatory milestone order](engineering-direction.md#mandatory-sequence-after-issue-51). The architecture audit comes first after Issue #51. Defer Payments and unrelated features. Report progress by demonstrated user flows, evidence, limitations and pending decisions. Never calculate product completion percentages from closed issue counts.
+
 ## Current baseline and planned stack
 
-The repository contains four Android modules and two pure Kotlin/JVM modules. `:app` owns startup, Hilt bindings, separate typed navigation hosts, and the adaptive app shell. It uses AndroidX Core SplashScreen 1.2.0 for the native starting window and Hilt 2.61 with KSP 2.3.16 for code generation. `:feature:onboarding` renders the introduction, `:feature:auth` owns Sign In, and `:core:designsystem` provides the dark Material 3 theme, bundled Inter typography, assets, and reusable components. See the [design system guide](design-system.md).
+The [Gradle settings](../settings.gradle.kts) declare eleven Android modules and two Kotlin/JVM modules. The separate `build-logic` included build supplies Android conventions. See the [module inventory](../README.md#modules), [version catalog](../gradle/libs.versions.toml) and [design system guide](design-system.md).
+
+| Implemented area | Modules and responsibilities |
+| --- | --- |
+| Application | `:app` owns startup, onboarding storage, Hilt bindings, separate typed navigation hosts and the adaptive shell. |
+| Entry and access | `:feature:onboarding` renders the introduction. `:feature:auth` handles Sign In, Unlock and the Demo session. |
+| Banking | `:feature:home`, `:feature:accounts`, `:feature:transactions`, `:feature:transfer` and `:feature:cards` present local Demo data and actions. |
+| Android libraries | `:core:designsystem` supplies the Material 3 theme, Inter typography, assets and components. `:core:financialui` shares financial presentation and session access contracts. `:core:database` uses Room for synthetic accounts, history, atomic transfers, receipts, card status and scoped reset. |
+| Kotlin/JVM libraries | `:core:domain` defines authentication and banking models, contracts and validation. `:core:data` implements stateless Demo authentication and supplies the sign-in fixture. |
+
+The app uses Core SplashScreen 1.2.0, Navigation Compose 2.9.8 and Kotlinx Serialization Core 1.7.3. KSP 2.3.16 generates code for Hilt 2.61 in the app and authentication feature and for Room 2.8.5 in the database module. The catalog pins Coroutines 1.9.0. CI runs Gradle on JDK 25. The modules use Java 11 compatibility, and the Kotlin/JVM modules explicitly target JVM 11 bytecode.
+
+### Local Demo behavior
 
 Startup uses Preferences DataStore 1.3.0 to resolve onboarding before first draw. The completion flag lives in a dedicated file excluded from backup and device transfer. The app waits for a durable write before replacing the onboarding root. A read failure or five-second timeout offers a retry, a write failure keeps the current page, and confirmed corruption replays onboarding. Completing onboarding never grants access.
 
-`:core:domain` defines authentication models, input validation, and the repository contract. `:core:data` implements the stateless offline Demo repository. The app binds the repository through Hilt. When the user chooses **Use demo details**, an app callback supplies the sample from `DemoAuthFixture`. The authentication feature depends on domain and the design system, with no dependency on data or onboarding.
+The app binds the local authentication repository through Hilt. When the user chooses **Use demo details**, an app callback supplies the sample from `DemoAuthFixture`. The authentication feature depends on domain and the design system, with no dependency on data or onboarding.
 
 The activity-scoped `SignInViewModel` creates an in-memory session only after the repository accepts the submitted details. The earlier of five minutes without interaction and 30 seconds after a genuine activity stop locks the session. Configuration changes retain the session and deadlines. The host checks elapsed realtime before allowing access on return.
 
 Locking drops the protected stack and retains only the expected Demo identity and lock reason. Unlock requires a matching repository result. Each grant starts a new protected Home stack. Logout, process death or a permanent activity finish ends the session. Keep raw inputs out of saved state, logs, test reports and recordings. Check process death separately from activity recreation.
 
-The `:core:model` and shared DataStore modules remain deferred. Future integrations include Retrofit, OkHttp, Kotlinx Serialization for data payloads, Room, Paging 3, WorkManager, Android Keystore integration, and BiometricPrompt. Banking features, persistent sessions, and separate Demo and Sandbox variants are planned. Demo sign-in runs entirely locally. OBP Sandbox authentication remains unimplemented.
+### Planned integration
 
-The original Android CI foundation passed validation on PR #16 and `develop`. The current [Android CI workflow](../.github/workflows/android-ci.yml) uses one `Android Quality Gate` job for Gradle Wrapper validation and `./gradlew :qualityCheck`. That task runs `assembleDebug`, `lintDebug`, and `testDebugUnitTest` for `:app`, `:core:designsystem`, `:feature:auth`, and `:feature:onboarding`. It also runs `:core:domain:build` and `:core:data:build`, including their JVM tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle. If Git cannot confirm the changed paths, the job runs the Android checks.
+Real OBP Sandbox integration is mandatory and remains unimplemented. The current build declares no `:core:network`, Retrofit, OkHttp or Demo/Sandbox product flavors. Existing serialization support does not supply an HTTP client or OBP payload integration. Room currently stores the Demo ledger. In Sandbox it may only cache server reads within the authorized scope.
 
-Run the [Android Release and Instrumentation workflow](../.github/workflows/android-verification.yml) manually when the approved validation plan calls for release or device checks. It runs `assembleRelease`, `lintRelease`, and `testReleaseUnitTest` for the four Android modules, builds and tests both JVM modules, and verifies the app's unsigned release APK and R8 mapping. Its separate instrumentation job runs `./gradlew :app:connectedDebugAndroidTest` on an API 37 emulator and checks the test reports for results and skipped tests. See the [local build and test commands](../README.md#build-and-test).
+Separate `:core:model` and shared DataStore modules remain deferred. Network libraries, payload serialization, Paging 3, WorkManager, Keystore integration, BiometricPrompt and persistent sessions require an assessed need and an approved plan before adoption.
+
+### Local and hosted checks
+
+The [root qualityCheck task](../build.gradle.kts) runs `assembleDebug`, `lintDebug` and `testDebugUnitTest` for all eleven Android modules, plus `:core:domain:build` and `:core:data:build` with their JVM tests.
+
+[Android CI](../.github/workflows/android-ci.yml) runs on PRs targeting `develop` or `main` and pushes to either branch. A task-branch push alone does not trigger it. The required `Android Quality Gate` job checks the changed paths. For a confirmed nonempty diff containing only Markdown in the repository root or under `docs/`, the job skips Wrapper validation and Gradle execution. Review links and content locally. Mixed or unconfirmed changes run Wrapper validation and `./gradlew :qualityCheck`. Verify the actual job result and path classification on the PR revision before merge.
+
+Run [Android Release and Instrumentation](../.github/workflows/android-verification.yml) manually when the approved validation plan calls for it. Its release job explicitly assembles, lints and unit-tests `:app`, `:core:designsystem`, `:feature:auth` and `:feature:onboarding`, builds both JVM modules and verifies the unsigned app APK and R8 mapping. Its separate API 37 emulator job runs `./gradlew :app:connectedDebugAndroidTest` and checks for results and skipped tests. Use the [local commands](../README.md#build-and-test) for the remaining release checks and database instrumentation.
 
 ### KSP incremental builds
 
@@ -116,11 +140,27 @@ Classify each check in the approved plan as **required local**, **required PR**,
 
 A failed, blocked, or unexecuted required local check prevents publication. Required PR checks run after the initial push and must pass before merging. Failed, blocked, pending, or unexecuted required PR checks prevent merging. Missing infrastructure does not change a check's classification. The developer must review and explicitly approve any change to required validation.
 
+### Backend evidence
+
+Before planning a backend-dependent implementation, identify the current evidence and gaps for each operation. Before implementation, verify the actual Sandbox contract, authentication and permissions. If evidence is missing, report the blocker and scope an authorized verification task. Preserve [historical observations](obp-sandbox-bank-validation.md) separately from current findings.
+
+Record the date, environment, API version, method, path template, request and response contract, identity scope, required grants, observed HTTP status and server result. Redact sensitive values. Never request credentials in chat or copy secrets or personal financial data into evidence. Use dedicated authorized test resources and preserve shared accounts.
+
+| Evidence | What it can establish | Limits |
+| --- | --- | --- |
+| Local Demo | Offline behavior, Room persistence, session boundaries and simulated financial invariants with synthetic data | Cannot establish any provider capability |
+| Mocked API | Client mapping, error handling, authorization failures, cancellation and ambiguous responses against controlled examples | Cannot prove live permissions, server behavior or settlement |
+| Live Sandbox | Actual contract and permission results for the tested operation, identity and date | Standalone HTTP or API Explorer checks cannot establish an Android integration |
+
+For integration acceptance, demonstrate the [end-to-end Android journey](engineering-direction.md#release-evidence) against the real Sandbox. Verify registration separately from any authorized test provisioning. For writes, capture redacted authorization, operation status and reconciliation against server balances and history. Check ambiguous results before any retry. Report unsupported operations and obtain explicit developer approval for any change to requirements.
+
+Include the applicable evidence types, blockers and decisions in the plan and implementation report. Select checks in proportion to the change. Classify local and hosted checks independently. A green CI run cannot substitute for live integration evidence.
+
 ### Select checks for the change
 
 | Area | Planned validation |
 | --- | --- |
-| Documentation | Review scope, full diff, local links, role consistency, and whitespace. Android build, lint, and tests are not applicable if the change is documentation only. |
+| Documentation | Review exact scope, full diff including untracked content, Markdown structure, links and anchors, repository facts, strategic requirements, role consistency, sensitive information and whitespace. Android builds, lint, tests and device checks are inapplicable to documentation-only changes. The hosted PR gate still applies. |
 | Debug and release builds, lint | Assemble and lint affected variants. Run `./gradlew :qualityCheck` for the daily debug checks across the Android modules. Include release checks when changing packaging, optimization, manifests, dependencies, build configuration, or release behavior. |
 | Unit, integration, and regression tests | Cover affected logic and failure paths, including money precision, retries, and idempotency where relevant. Exercise repository, persistence, and API boundaries with synthetic data. Reproduce and test the original path for regressions. Example unit task: `./gradlew :app:testDebugUnitTest`. |
 | Instrumentation and Compose UI | Exercise affected platform interactions, navigation, input, and state restoration on verified devices or emulators. Example: `./gradlew :app:connectedDebugAndroidTest`. |

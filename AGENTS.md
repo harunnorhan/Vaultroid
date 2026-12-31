@@ -1,6 +1,27 @@
 # Vaultroid engineering instructions
 
-These instructions apply throughout the repository. Vaultroid is an Android digital banking portfolio application for simulated and sandbox operations. It does not process real money. The `:app` Android application owns startup, onboarding persistence, Hilt bindings, typed navigation hosts, and the adaptive app shell. `:feature:onboarding` owns the introduction. `:feature:auth` owns Sign In and the activity-scoped, in-memory Demo session. The pure Kotlin module `:core:domain` defines authentication contracts and input validation. `:core:data` implements the offline Demo repository in Kotlin. The `:core:designsystem` Android library owns the dark Material 3 theme, design tokens, typography, visual assets, and reusable Compose components. Treat the remaining target architecture and technologies as planned until the repository contains them. See the [design system guide](docs/design-system.md) and the [development workflow](docs/development-workflow.md) for task ownership and handoff.
+These instructions apply throughout the repository. Read the [engineering direction](docs/engineering-direction.md) and [development workflow](docs/development-workflow.md) at the start of every Vaultroid conversation and before every technical planning or implementation task. The engineering direction is the authoritative strategic decision record. Resolve conflicts with the developer. Changing the strategy, architecture direction, milestone order or acceptance criteria requires explicit developer approval.
+
+When resuming work, verify the branch, baseline, working tree, index, local commits, current issue, PR, CI results for the relevant revision and unresolved blockers. Report unavailable evidence. Follow the [mandatory sequence](docs/engineering-direction.md#mandatory-sequence-after-issue-51) before proposing new features. Never infer product completion from closed issue counts.
+
+## Current implementation
+
+Vaultroid is an Android banking portfolio application. It handles no real money. The implemented banking experience is an offline Demo. Real Open Bank Project (OBP) Sandbox integration is mandatory for the primary product and remains unimplemented.
+
+- `:app` owns startup, onboarding persistence, Hilt bindings, typed navigation hosts and the adaptive shell. `:feature:onboarding` owns the introduction. `:feature:auth` owns Sign In, Unlock and the activity-scoped, in-memory Demo session.
+- `:feature:home`, `:feature:accounts`, `:feature:transactions`, `:feature:transfer` and `:feature:cards` present the Demo banking flows.
+- `:core:domain` defines authentication and banking contracts, models and validation. `:core:data` implements Demo authentication. Both are Kotlin/JVM modules. `:core:database` implements Room-backed Demo banking storage and operations.
+- `:core:financialui` provides shared financial presentation and session access contracts. `:core:designsystem` owns the dark Material 3 theme, design tokens, typography, assets and reusable components. See the [design system guide](docs/design-system.md).
+
+Treat additional modules, technologies and integrations as planned until verified in the repository.
+
+## Backend integration requirements
+
+- Before backend-dependent implementation, verify actual endpoint contracts, authentication, authorization and current permissions for the intended operation. Follow the [backend evidence requirements](docs/development-workflow.md#backend-evidence). Historical grants and API Explorer results cannot establish current app capabilities.
+- Require real registration, authentication, profile and owned-account retrieval. Test provisioning cannot satisfy registration. Obtain an explicit developer decision for any registration limitation or unsupported capability, including card and payment operations.
+- In Sandbox, the backend owns balances, transactions and operation results. Use Room only as a scoped offline read cache. Enforce provider, user and session isolation, including concurrent work, stale responses and logout. Never execute Sandbox financial operations locally.
+- Require server-side authorization and reconciliation of financial writes. Verify status, balances and history against server records. Do not claim integration without redacted end-to-end Sandbox evidence.
+- Ensure every visible action and navigation path works. Omit unsupported controls and never fabricate financial success or provider capabilities.
 
 ## Architecture
 
@@ -19,6 +40,7 @@ These instructions apply throughout the repository. Vaultroid is an Android digi
 
 ## Fintech security and correctness
 
+- Never request credentials in chat or include secrets in logs, recordings, CI artifacts or review evidence.
 - Keep privileged secrets out of the APK, source, and fixtures. Never access or expose authentication secrets or disclose credentials, access tokens, refresh tokens, passwords, or personal financial information.
 - Use synthetic test data. Redact sensitive values from logs, diagnostics, and shared output. Review storage, cloud backup and device transfer, session expiry, and logout cleanup before handling sensitive data.
 - Represent monetary amounts with exact decimal or integer minor units. Define currency and rounding explicitly, including where rounding occurs.
