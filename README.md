@@ -1,6 +1,10 @@
 # Vaultroid — Beyond Banking.
 
-Vaultroid is a fictional digital banking app built as an Android fintech portfolio project. It handles no real money and provides no financial services.
+Vaultroid is an Android banking portfolio project. It handles no real money and provides no financial services.
+
+**The offline Demo is the current banking foundation.** You can explore fictional accounts, search transaction history, make simulated transfers and manage fictional cards. All of these operations run locally.
+
+**Release requires real Open Bank Project (OBP) Sandbox integration.** Sandbox will power the primary banking experience with test funds. The Android app has no OBP integration yet. See the [engineering direction](docs/engineering-direction.md) for the approved requirements and milestones.
 
 ## Current implementation
 
@@ -17,7 +21,7 @@ Android displays a dark launch window with the Vaultroid symbol. On first launch
 7. Open **Cards** and select **Physical debit** or **Virtual debit**. Review **Card details**, then try **Freeze card** and **Unfreeze card**. Each change asks for confirmation.
 8. Choose **Log out** in Profile or on the locked screen to end the session immediately.
 
-This simulation performs no identity verification and makes no calls to Open Bank Project (OBP). Registration, password recovery, PIN entry and biometric sign-in are unavailable.
+This simulation performs no identity verification and makes no calls to OBP. Registration, password recovery, PIN entry and biometric sign-in are unavailable.
 
 The Demo locks after five minutes without interaction or 30 seconds in the background, whichever comes first. A short background visit does not restart the inactivity timer. When locked, use **Use demo details** and then **Unlock** to authenticate again. Unlock opens Home with a fresh tab history.
 
@@ -91,10 +95,12 @@ The [version 2 schema](core/database/schemas/io.github.harunnorhan.vaultroid.cor
 
 ## Planned architecture and features
 
-A separate `:core:model` module is deferred until features need shared models.
+The first Sandbox integration must support real registration, authentication, profile retrieval and access to the signed-in user's own accounts and balances. Provisioned test accounts alone cannot demonstrate registration. Each capability requires verification against the actual provider and permissions, including transfers, card controls and payments.
 
-- **Demo** uses only local synthetic accounts, cards, transfers and transaction histories.
-- **OBP Sandbox** will require explicit sandbox configuration. Configuration or connectivity problems must surface to the user without falling back to Demo.
+- **Sandbox** will require explicit configuration. The server will be authoritative for balances, history and financial operations. Room will serve as a scoped offline read cache. Configuration and connectivity failures must be visible without falling back to Demo.
+- **Demo** will remain an optional, isolated environment with local synthetic data. It must never contact Sandbox services.
+
+A separate `:core:model` module is deferred until features need shared models.
 
 ## Build and test
 
@@ -156,7 +162,7 @@ The [Android baseline validation](docs/android-baseline-validation.md) records t
 
 ## Android CI
 
-[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all eleven Android modules, plus both JVM builds and their tests. Confirmed Markdown-only changes in the repository root or `docs/` pass the gate without running Gradle.
+[Android CI](.github/workflows/android-ci.yml) runs on pull requests targeting `develop` or `main` and on pushes to either branch. The `Android Quality Gate` normally validates the Gradle Wrapper and runs `./gradlew :qualityCheck` for debug assembly, lint, and unit tests across all eleven Android modules, plus both JVM builds and their tests. For confirmed Markdown-only changes in the repository root or under `docs/`, the gate still runs and skips both Wrapper validation and Gradle execution.
 
 The manual [Android Release and Instrumentation](.github/workflows/android-verification.yml) workflow checks the app, design system, authentication, onboarding and both JVM modules. It verifies the unsigned app APK and R8 mapping and runs app debug instrumentation on an API 37 emulator. Run the Home, Accounts, Cards, Transactions, Transfer, financial UI and database release checks locally as shown above. Database instrumentation also runs locally.
 
