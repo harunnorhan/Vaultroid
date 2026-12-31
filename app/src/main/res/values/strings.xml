@@ -12,7 +12,7 @@
     <string name="destination_placeholder">This section is planned.</string>
     <string name="ledger_opening">Opening Demo…</string>
     <string name="ledger_previous">Continue your previous Demo?</string>
-    <string name="ledger_explanation">Your previous session ended before a reset was confirmed. Continue to review saved Demo activity, or log out to reset the simulated accounts and remove their history.</string>
+    <string name="ledger_explanation">Your previous session ended before a reset was confirmed. Continue to review saved Demo activity and card status, or log out to reset accounts, history and cards.</string>
     <string name="ledger_continue">Continue previous Demo</string>
     <string name="ledger_unavailable">Demo data unavailable</string>
     <string name="ledger_retry_hint">We couldn’t verify the local data or complete a reset. Close any other Demo session and try again.</string>

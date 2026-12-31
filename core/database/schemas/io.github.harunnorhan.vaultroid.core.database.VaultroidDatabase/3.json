@@ -1,0 +1,619 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 3,
+    "identityHash": "013d063c86a89451724b4ff6d45b54a6",
+    "entities": [
+      {
+        "tableName": "accounts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`provider` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `bankId` TEXT NOT NULL, `accountId` TEXT NOT NULL, `label` TEXT NOT NULL, `currency` TEXT NOT NULL, `bookedMinor` INTEGER NOT NULL, `availableMinor` INTEGER, `updatedSeconds` INTEGER NOT NULL, `updatedNanos` INTEGER NOT NULL, PRIMARY KEY(`provider`, `ownerId`, `bankId`, `accountId`))",
+        "fields": [
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "ownerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bankId",
+            "columnName": "bankId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bookedMinor",
+            "columnName": "bookedMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "availableMinor",
+            "columnName": "availableMinor",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "updatedSeconds",
+            "columnName": "updatedSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedNanos",
+            "columnName": "updatedNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "provider",
+            "ownerId",
+            "bankId",
+            "accountId"
+          ]
+        }
+      },
+      {
+        "tableName": "transactions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`provider` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `bankId` TEXT NOT NULL, `accountId` TEXT NOT NULL, `transactionId` BLOB NOT NULL, `amountMinor` INTEGER NOT NULL, `currency` TEXT NOT NULL, `category` TEXT NOT NULL, `status` TEXT NOT NULL, `merchant` TEXT, `providerReference` TEXT, `bookedSeconds` INTEGER, `bookedNanos` INTEGER, PRIMARY KEY(`provider`, `ownerId`, `bankId`, `accountId`, `transactionId`), FOREIGN KEY(`provider`, `ownerId`, `bankId`, `accountId`) REFERENCES `accounts`(`provider`, `ownerId`, `bankId`, `accountId`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "ownerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bankId",
+            "columnName": "bankId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "transactionId",
+            "columnName": "transactionId",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountMinor",
+            "columnName": "amountMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "category",
+            "columnName": "category",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "merchant",
+            "columnName": "merchant",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "providerReference",
+            "columnName": "providerReference",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "bookedSeconds",
+            "columnName": "bookedSeconds",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "bookedNanos",
+            "columnName": "bookedNanos",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "provider",
+            "ownerId",
+            "bankId",
+            "accountId",
+            "transactionId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_transactions_history",
+            "unique": false,
+            "columnNames": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId",
+              "bookedSeconds",
+              "bookedNanos",
+              "transactionId"
+            ],
+            "orders": [
+              "ASC",
+              "ASC",
+              "ASC",
+              "ASC",
+              "DESC",
+              "DESC",
+              "ASC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_transactions_history` ON `${TABLE_NAME}` (`provider` ASC, `ownerId` ASC, `bankId` ASC, `accountId` ASC, `bookedSeconds` DESC, `bookedNanos` DESC, `transactionId` ASC)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "accounts",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "transfer_operations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`provider` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `operationId` TEXT NOT NULL, `sourceBankId` TEXT NOT NULL, `sourceAccountId` TEXT NOT NULL, `destinationBankId` TEXT NOT NULL, `destinationAccountId` TEXT NOT NULL, `currency` TEXT NOT NULL, `amountMinor` INTEGER NOT NULL, `fingerprint` BLOB NOT NULL, `status` TEXT NOT NULL, `createdSeconds` INTEGER NOT NULL, `createdNanos` INTEGER NOT NULL, `completedSeconds` INTEGER, `completedNanos` INTEGER, `failure` TEXT, `sourceLabel` TEXT, `destinationLabel` TEXT, `debitId` BLOB, `creditId` BLOB, PRIMARY KEY(`provider`, `ownerId`, `operationId`), FOREIGN KEY(`provider`, `ownerId`, `sourceBankId`, `sourceAccountId`) REFERENCES `accounts`(`provider`, `ownerId`, `bankId`, `accountId`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`provider`, `ownerId`, `destinationBankId`, `destinationAccountId`) REFERENCES `accounts`(`provider`, `ownerId`, `bankId`, `accountId`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`provider`, `ownerId`, `sourceBankId`, `sourceAccountId`, `debitId`) REFERENCES `transactions`(`provider`, `ownerId`, `bankId`, `accountId`, `transactionId`) ON UPDATE NO ACTION ON DELETE NO ACTION , FOREIGN KEY(`provider`, `ownerId`, `destinationBankId`, `destinationAccountId`, `creditId`) REFERENCES `transactions`(`provider`, `ownerId`, `bankId`, `accountId`, `transactionId`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "fields": [
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "ownerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "operationId",
+            "columnName": "operationId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceBankId",
+            "columnName": "sourceBankId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sourceAccountId",
+            "columnName": "sourceAccountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destinationBankId",
+            "columnName": "destinationBankId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "destinationAccountId",
+            "columnName": "destinationAccountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "amountMinor",
+            "columnName": "amountMinor",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fingerprint",
+            "columnName": "fingerprint",
+            "affinity": "BLOB",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdSeconds",
+            "columnName": "createdSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdNanos",
+            "columnName": "createdNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedSeconds",
+            "columnName": "completedSeconds",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "completedNanos",
+            "columnName": "completedNanos",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "failure",
+            "columnName": "failure",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceLabel",
+            "columnName": "sourceLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "destinationLabel",
+            "columnName": "destinationLabel",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "debitId",
+            "columnName": "debitId",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "creditId",
+            "columnName": "creditId",
+            "affinity": "BLOB"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "provider",
+            "ownerId",
+            "operationId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_transfer_operations_debit",
+            "unique": true,
+            "columnNames": [
+              "provider",
+              "ownerId",
+              "sourceBankId",
+              "sourceAccountId",
+              "debitId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_transfer_operations_debit` ON `${TABLE_NAME}` (`provider`, `ownerId`, `sourceBankId`, `sourceAccountId`, `debitId`)"
+          },
+          {
+            "name": "index_transfer_operations_credit",
+            "unique": true,
+            "columnNames": [
+              "provider",
+              "ownerId",
+              "destinationBankId",
+              "destinationAccountId",
+              "creditId"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_transfer_operations_credit` ON `${TABLE_NAME}` (`provider`, `ownerId`, `destinationBankId`, `destinationAccountId`, `creditId`)"
+          },
+          {
+            "name": "index_transfer_operations_recovery",
+            "unique": false,
+            "columnNames": [
+              "provider",
+              "ownerId",
+              "createdSeconds",
+              "createdNanos",
+              "operationId"
+            ],
+            "orders": [
+              "ASC",
+              "ASC",
+              "DESC",
+              "DESC",
+              "DESC"
+            ],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_transfer_operations_recovery` ON `${TABLE_NAME}` (`provider` ASC, `ownerId` ASC, `createdSeconds` DESC, `createdNanos` DESC, `operationId` DESC)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "accounts",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "sourceBankId",
+              "sourceAccountId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ]
+          },
+          {
+            "table": "accounts",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "destinationBankId",
+              "destinationAccountId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ]
+          },
+          {
+            "table": "transactions",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "sourceBankId",
+              "sourceAccountId",
+              "debitId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId",
+              "transactionId"
+            ]
+          },
+          {
+            "table": "transactions",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "destinationBankId",
+              "destinationAccountId",
+              "creditId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId",
+              "transactionId"
+            ]
+          }
+        ]
+      },
+      {
+        "tableName": "demo_resets",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`provider` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `ticket` TEXT NOT NULL, PRIMARY KEY(`provider`, `ownerId`))",
+        "fields": [
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "ownerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ticket",
+            "columnName": "ticket",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "provider",
+            "ownerId"
+          ]
+        }
+      },
+      {
+        "tableName": "cards",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`provider` TEXT NOT NULL, `ownerId` TEXT NOT NULL, `cardId` TEXT NOT NULL, `bankId` TEXT NOT NULL, `accountId` TEXT NOT NULL, `label` TEXT NOT NULL, `displaySuffix` TEXT NOT NULL, `cardType` TEXT NOT NULL, `status` TEXT NOT NULL, `revision` INTEGER NOT NULL, `updatedSeconds` INTEGER NOT NULL, `updatedNanos` INTEGER NOT NULL, PRIMARY KEY(`provider`, `ownerId`, `cardId`), FOREIGN KEY(`provider`, `ownerId`, `bankId`, `accountId`) REFERENCES `accounts`(`provider`, `ownerId`, `bankId`, `accountId`) ON UPDATE NO ACTION ON DELETE NO ACTION )",
+        "fields": [
+          {
+            "fieldPath": "provider",
+            "columnName": "provider",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerId",
+            "columnName": "ownerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cardId",
+            "columnName": "cardId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bankId",
+            "columnName": "bankId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "label",
+            "columnName": "label",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displaySuffix",
+            "columnName": "displaySuffix",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "cardType",
+            "columnName": "cardType",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "revision",
+            "columnName": "revision",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedSeconds",
+            "columnName": "updatedSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedNanos",
+            "columnName": "updatedNanos",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "provider",
+            "ownerId",
+            "cardId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_cards_account",
+            "unique": false,
+            "columnNames": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_cards_account` ON `${TABLE_NAME}` (`provider`, `ownerId`, `bankId`, `accountId`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "accounts",
+            "onDelete": "NO ACTION",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ],
+            "referencedColumns": [
+              "provider",
+              "ownerId",
+              "bankId",
+              "accountId"
+            ]
+          }
+        ]
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '013d063c86a89451724b4ff6d45b54a6')"
+    ]
+  }
+}
