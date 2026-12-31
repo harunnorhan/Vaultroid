@@ -69,6 +69,8 @@ import io.github.harunnorhan.vaultroid.core.domain.banking.AccountId
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionId
 import io.github.harunnorhan.vaultroid.feature.accounts.AccountsRoute
 import io.github.harunnorhan.vaultroid.feature.accounts.AccountsViewModel
+import io.github.harunnorhan.vaultroid.feature.cards.CardsRoute
+import io.github.harunnorhan.vaultroid.feature.cards.CardsViewModel
 import io.github.harunnorhan.vaultroid.feature.home.HomeRoute
 import io.github.harunnorhan.vaultroid.feature.home.HomeViewModel
 import io.github.harunnorhan.vaultroid.feature.onboarding.OnboardingScreen
@@ -186,7 +188,7 @@ internal fun ProtectedShell(
     val nested = graph?.hasRoute<AccountsGraph>() == true || graph?.hasRoute<TransactionsGraph>() == true ||
         graph?.hasRoute<TransferGraph>() == true
     val selected = if (nested) 0 else topLevelDestinations.indexOfFirst {
-        entry?.destination?.hasRoute(it.route::class) == true
+        entry?.destination?.hasRoute(it.route::class) == true || (it.route == Cards && graph?.hasRoute<Cards>() == true)
     }.coerceAtLeast(0)
     val navigationItems = topLevelDestinations.mapIndexed { index, destination ->
         VaultroidNavItem(stringResource(destination.label)) {
@@ -197,6 +199,10 @@ internal fun ProtectedShell(
     val source = entry
     val select: (Int) -> Unit = { index ->
         if (source != null && source === navController.currentBackStackEntry && onInteraction()) {
+            // Save the Cards overview with its graph owner, never a nested detail or confirmation.
+            if (index != selected && source.destination.hasRoute<CardDetails>()) {
+                navController.popBackStack<CardsOverview>(inclusive = false)
+            }
             if (index == 0 && !source.destination.hasRoute<Home>()) {
                 // Keep the existing Home entry and its callbacks. Only top-level tabs are restorable.
                 navController.popBackStack<Home>(inclusive = false, saveState = !nested)
@@ -237,6 +243,8 @@ internal fun ProtectedShell(
                     exitTransition = { fadeOut(tween(VaultroidMotion.Transition)) },
                 ) {
                     topLevelDestinations.forEach { destination ->
+                        // The shell-only host has no repositories and exercises the generic tab contract.
+                        if (destination.route == Cards && banking != null) return@forEach
                         composable(route = destination.route::class) { backStackEntry ->
                             if (destination.route == Home) {
                                 val override = currentHome
@@ -247,6 +255,16 @@ internal fun ProtectedShell(
                                 }
                             } else {
                                 ShellDestination(destination, currentLogout)
+                            }
+                        }
+                    }
+                    if (banking != null) {
+                        navigation<Cards>(startDestination = CardsOverview) {
+                            composable<CardsOverview> {
+                                BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
+                            }
+                            composable<CardDetails> {
+                                BankingDestination(navController, it, width, checkNotNull(currentBanking), interact)
                             }
                         }
                     }
@@ -289,6 +307,7 @@ internal fun ProtectedShell(
 @Composable
 private fun BindFinancialObservers(controller: NavHostController, factory: ViewModelProvider.Factory) {
     DisposableEffect(controller, factory) {
+        var activeCards: CardsViewModel? = null
         var activeAccounts: AccountsViewModel? = null
         var activeTransactions: TransactionsViewModel? = null
         var activeTransfer: TransferViewModel? = null
@@ -296,6 +315,10 @@ private fun BindFinancialObservers(controller: NavHostController, factory: ViewM
             // The published back-stack flow updates after this listener. Resolve owners from the live queue.
             val home = ViewModelProvider(nav.getBackStackEntry(nav.graph.findStartDestination().id), factory)[HomeViewModel::class]
             val graph = destination.parent
+            if (graph?.hasRoute<Cards>() != true) {
+                activeCards?.pause()
+                activeCards = null
+            }
             if (graph?.hasRoute<TransferGraph>() == true) {
                 home.setActive(false)
                 activeAccounts?.setActive(false)
@@ -318,7 +341,15 @@ private fun BindFinancialObservers(controller: NavHostController, factory: ViewM
             }
             activeTransactions?.deactivate()
             activeTransactions = null
-            if (graph?.hasRoute<AccountsGraph>() == true) {
+            if (graph?.hasRoute<Cards>() == true) {
+                home.setActive(false)
+                activeAccounts?.deactivate()
+                activeAccounts = null
+                val model = ViewModelProvider(nav.getBackStackEntry(graph.id), factory)[CardsViewModel::class]
+                activeCards = model
+                val details = destination.hasRoute<CardDetails>()
+                model.show(details, if (details) nav.currentBackStackEntry?.routeOrNull<CardDetails>()?.cardId() else null)
+            } else if (graph?.hasRoute<AccountsGraph>() == true) {
                 home.setActive(false)
                 val accounts = ViewModelProvider(nav.getBackStackEntry(graph.id), factory)[AccountsViewModel::class]
                 activeAccounts = accounts
@@ -468,6 +499,23 @@ private fun BankingDestination(
                 if (controller.currentBackStackEntry === entry) controller.navigate(AllTransactionHistory)
             },
             onTransaction = ::openTransaction,
+        )
+    } else if (entry.destination.parent?.hasRoute<Cards>() == true) {
+        val graph = remember(entry) { controller.getBackStackEntry(checkNotNull(entry.destination.parent).id) }
+        val details = entry.destination.hasRoute<CardDetails>()
+        CardsRoute(
+            viewModel = ViewModelProvider(graph, factory)[CardsViewModel::class],
+            width = width,
+            details = details,
+            id = if (details) entry.routeOrNull<CardDetails>()?.cardId() else null,
+            onInteraction = ::interact,
+            onDetails = { id ->
+                if (controller.currentBackStackEntry === entry) {
+                    controller.navigate(CardDetails(id)) { launchSingleTop = true }
+                }
+            },
+            onBack = { if (controller.currentBackStackEntry === entry) controller.popBackStack() },
+            backHandler = { handler -> BackHandler(onBack = handler) },
         )
     } else if (entry.destination.parent?.hasRoute<AccountsGraph>() == true) {
         val graph = remember(entry) { controller.getBackStackEntry(checkNotNull(entry.destination.parent).id) }

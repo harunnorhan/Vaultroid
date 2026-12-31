@@ -11,6 +11,7 @@ import io.github.harunnorhan.vaultroid.core.financialui.FinancialGrant
 import io.github.harunnorhan.vaultroid.feature.accounts.AccountsViewModel
 import io.github.harunnorhan.vaultroid.feature.auth.DemoSession
 import io.github.harunnorhan.vaultroid.feature.auth.DemoSessionReader
+import io.github.harunnorhan.vaultroid.feature.cards.CardsViewModel
 import io.github.harunnorhan.vaultroid.feature.home.HomeViewModel
 import io.github.harunnorhan.vaultroid.feature.transactions.TransactionsViewModel
 import io.github.harunnorhan.vaultroid.feature.transfer.TransferViewModel
@@ -41,6 +42,7 @@ internal class BankingViewModelFactory @Inject constructor(
                 val pinned = access.pin(session)
                 TransferViewModel(store.accounts { pinned }, store.transfers(pinned), grant)
             }
+            initializer { CardsViewModel(store.cards(access.pin(session)), grant) }
             initializer { AccountsViewModel(accounts, transactions, grant) }
             initializer { TransactionsViewModel(accounts, transactions, grant) }
             initializer { AmountVisibilityViewModel(grant) }

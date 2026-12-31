@@ -37,6 +37,7 @@ dependencies {
     implementation(project(":core:financialui"))
     implementation(project(":feature:accounts"))
     implementation(project(":feature:auth"))
+    implementation(project(":feature:cards"))
     implementation(project(":feature:home"))
     implementation(project(":feature:onboarding"))
     implementation(project(":feature:transactions"))

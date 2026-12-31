@@ -4,15 +4,19 @@ import android.content.Context
 import androidx.room.withTransaction
 import io.github.harunnorhan.vaultroid.core.database.BankingSessionAccess.Grant
 import io.github.harunnorhan.vaultroid.core.database.BankingSessionAccess.WriteGrant
+import io.github.harunnorhan.vaultroid.core.database.demo.DemoCardFixtures
 import io.github.harunnorhan.vaultroid.core.database.demo.DemoDataInitializer
 import io.github.harunnorhan.vaultroid.core.database.entity.DemoResetEntity
 import io.github.harunnorhan.vaultroid.core.database.mapper.encodeIdentity
 import io.github.harunnorhan.vaultroid.core.database.repository.RoomAccountRepository
+import io.github.harunnorhan.vaultroid.core.database.repository.RoomCardRepository
 import io.github.harunnorhan.vaultroid.core.database.repository.RoomTransactionRepository
 import io.github.harunnorhan.vaultroid.core.database.repository.RoomTransferRepository
+import io.github.harunnorhan.vaultroid.core.database.repository.readCards
 import io.github.harunnorhan.vaultroid.core.database.repository.verifyTransferIntegrity
 import io.github.harunnorhan.vaultroid.core.domain.auth.DemoIdentity
 import io.github.harunnorhan.vaultroid.core.domain.banking.AccountRepository
+import io.github.harunnorhan.vaultroid.core.domain.banking.CardRepository
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransactionRepository
 import io.github.harunnorhan.vaultroid.core.domain.banking.TransferRepository
 import java.io.IOException
@@ -49,16 +53,21 @@ class DemoBankingStore internal constructor(
     fun transactions(access: BankingSessionAccess): TransactionRepository =
         RoomTransactionRepository(BankingReadGuard(access, ::prepare)) { database.value.transactions() }
 
-    fun transfers(original: WriteGrant): TransferRepository {
+    fun cards(original: WriteGrant): CardRepository =
+        RoomCardRepository(BankingReadGuard({ original }, ::prepare), writer(original)) { database.value }
+
+    fun transfers(original: WriteGrant): TransferRepository =
+        RoomTransferRepository(writer(original)) { database.value }
+
+    private fun writer(original: WriteGrant): BankingWriteGuard {
         val grant = object : WriteGrant by original {
             override suspend fun canWrite() = original.canWrite() && partitions.writable(original)
         }
-        val guard = BankingWriteGuard(grant) { block ->
+        return BankingWriteGuard(grant) { block ->
             withContext(Dispatchers.IO) {
                 partitions.access(grant, ::initialize) { block() }
             }
         }
-        return RoomTransferRepository(guard) { database.value }
     }
 
     /** In-memory readiness only. The caller must still verify its live grant before rendering. */
@@ -96,7 +105,11 @@ class DemoBankingStore internal constructor(
         grant.checkAccess()
         db.withTransaction {
             db.verifyTransferIntegrity(PROVIDER, owner)
-            if (db.operations().exists(PROVIDER, owner) && !continuePrevious) throw DecisionRequired()
+            val cards = db.readCards(PROVIDER, owner)
+            if (cards.isNotEmpty() && cards.size != DemoCardFixtures.cards.size) throw InvalidBankingData()
+            // A card returned to Active still represents activity before a possible interrupted logout.
+            val changed = cards.any { it.revision != 0L }
+            if (!continuePrevious && (changed || db.operations().exists(PROVIDER, owner))) throw DecisionRequired()
             DemoDataInitializer(db).initialize(grant)
         }
     }
@@ -118,9 +131,11 @@ class DemoBankingStore internal constructor(
         db.withTransaction {
             if (db.resets().ticket(PROVIDER, owner) != ticket) throw InvalidBankingData()
             db.operations().deletePartition(PROVIDER, owner)
+            db.cards().deleteMarked(PROVIDER, owner, ticket)
             db.accounts().deletePartition(PROVIDER, owner)
-            if (db.operations().exists(PROVIDER, owner) || db.accounts().exists(PROVIDER, owner) ||
-                db.transactions().exists(PROVIDER, owner) || db.resets().delete(PROVIDER, owner, ticket) != 1
+            if (db.operations().exists(PROVIDER, owner) || db.cards().exists(PROVIDER, owner) ||
+                db.accounts().exists(PROVIDER, owner) || db.transactions().exists(PROVIDER, owner) ||
+                db.resets().delete(PROVIDER, owner, ticket) != 1
             ) throw InvalidBankingData()
         }
     }

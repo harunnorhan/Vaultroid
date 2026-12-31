@@ -52,23 +52,30 @@ class TransferMigrationTest {
         // Copy only the closed, checkpointed v1 test file. Keep production and helper upgrades independent.
         val file = File(context.noBackupFilesDir, name)
         context.getDatabasePath(name).copyTo(file)
+        val chain = "chain-$name"
+        context.getDatabasePath(name).copyTo(context.getDatabasePath(chain))
         helper.runMigrationsAndValidate(name, 2, true, MIGRATION_1_2).use { db ->
-            verifyUpgrade(db, before)
+            verifyUpgrade(db, before, 2)
+            assertTransferTriggers(db)
+        }
+        helper.runMigrationsAndValidate(chain, 3, true, MIGRATION_1_2, MIGRATION_2_3).use { db ->
+            verifyUpgrade(db, before, 3)
             assertTransferTriggers(db)
         }
         val upgraded = VaultroidDatabase.open(context, name)
         try {
             val db = upgraded.openHelper.writableDatabase
             assertEquals(file.canonicalFile, File(requireNotNull(db.path)).canonicalFile)
-            verifyUpgrade(db, before)
+            verifyUpgrade(db, before, 3)
             assertTransferTriggers(db)
         } finally {
             upgraded.close()
         }
     }
 
-    private fun verifyUpgrade(db: SupportSQLiteDatabase, original: List<List<Any?>>) {
-        assertEquals(2, db.version)
+    private fun verifyUpgrade(db: SupportSQLiteDatabase, original: List<List<Any?>>, version: Int) {
+        assertEquals(version, db.version)
+        if (version == 3) db.query("SELECT 1 FROM cards").use { assertFalse(it.moveToFirst()) }
         assertTrue(original == snapshot(db))
         db.query("PRAGMA foreign_key_check").use { assertFalse(it.moveToFirst()) }
         db.query("SELECT 1 FROM transfer_operations UNION ALL SELECT 1 FROM demo_resets").use {
@@ -85,20 +92,22 @@ class TransferMigrationTest {
         assertFalse(plan.contains("TEMP B-TREE"))
     }
 
-    private fun snapshot(db: SupportSQLiteDatabase): List<List<Any?>> = listOf("accounts", "transactions").flatMap { table ->
-        db.query("SELECT * FROM $table ORDER BY rowid").use { cursor ->
-            buildList {
-                while (cursor.moveToNext()) {
-                    add(List<Any?>(cursor.columnCount) { column ->
-                        when (cursor.getType(column)) {
-                            Cursor.FIELD_TYPE_NULL -> null
-                            Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(column)
-                            Cursor.FIELD_TYPE_STRING -> cursor.getString(column)
-                            Cursor.FIELD_TYPE_BLOB -> cursor.getBlob(column).toList()
-                            else -> error("Unexpected storage class")
-                        }
-                    })
-                }
+    private fun snapshot(db: SupportSQLiteDatabase) = db.snapshotRows("accounts", "transactions")
+}
+
+internal fun SupportSQLiteDatabase.snapshotRows(vararg tables: String): List<List<Any?>> = tables.flatMap { table ->
+    query("SELECT * FROM $table ORDER BY rowid").use { cursor ->
+        buildList {
+            while (cursor.moveToNext()) {
+                add(List<Any?>(cursor.columnCount) { column ->
+                    when (cursor.getType(column)) {
+                        Cursor.FIELD_TYPE_NULL -> null
+                        Cursor.FIELD_TYPE_INTEGER -> cursor.getLong(column)
+                        Cursor.FIELD_TYPE_STRING -> cursor.getString(column)
+                        Cursor.FIELD_TYPE_BLOB -> cursor.getBlob(column).toList()
+                        else -> error("Unexpected storage class")
+                    }
+                })
             }
         }
     }
